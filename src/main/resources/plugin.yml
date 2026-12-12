@@ -10,7 +10,7 @@ authors: [ Haha007 ]
 commands:
   edenpipes:
     description: EdenPipes administration and inspection
-    usage: /edenpipes <inspect|stats|explain|reload|migrate> [x y z]
+    usage: /edenpipes <inspect|stats|explain|render|reload|migrate> [x y z]
     aliases: [ep]
 
 permissions:

@@ -24,7 +24,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
-/** /edenpipes inspect | stats | explain | reload | migrate (§1.5, §6). */
+/** /edenpipes inspect | stats | explain | render | reload | migrate (§1.5, §6). */
 public final class EdenCommand implements CommandExecutor, TabCompleter {
 
     private final EdenPipesPlugin plugin;
@@ -36,16 +36,17 @@ public final class EdenCommand implements CommandExecutor, TabCompleter {
     @Override
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String @NotNull [] args) {
         if (args.length == 0) {
-            sender.sendMessage("§eUsage: /edenpipes <inspect|stats|explain|reload|migrate> [x y z]");
+            sender.sendMessage("§eUsage: /edenpipes <inspect|stats|explain|render|reload|migrate> [x y z]");
             return true;
         }
         switch (args[0].toLowerCase()) {
             case "inspect" -> inspect(sender, args);
             case "explain" -> explain(sender, args);
+            case "render" -> render(sender, args);
             case "stats" -> stats(sender);
             case "reload" -> reload(sender);
             case "migrate" -> migrate(sender);
-            default -> sender.sendMessage("§cUnknown subcommand. Use inspect|stats|explain|reload|migrate.");
+            default -> sender.sendMessage("§cUnknown subcommand. Use inspect|stats|explain|render|reload|migrate.");
         }
         return true;
     }
@@ -121,6 +122,33 @@ public final class EdenCommand implements CommandExecutor, TabCompleter {
         } else {
             sender.sendMessage("§7Last pulse: §fnone recorded");
         }
+    }
+
+    private void render(CommandSender sender, String[] args) {
+        if (!(sender instanceof Player player)) {
+            sender.sendMessage("§cRender outlines are shown to a player; run this in-game.");
+            return;
+        }
+        var renderer = plugin.renderer();
+        if (renderer.isActive(player.getUniqueId())) {
+            int cleared = renderer.clear(player.getUniqueId());
+            sender.sendMessage("§7Render cleared (" + cleared + " outlines removed).");
+            return;
+        }
+        Block block = targetBlock(sender, args);
+        if (block == null) return;
+        long packed = PackedPos.pack(block.getX(), block.getY(), block.getZ());
+        Network network = plugin.engine().explainNetwork(block.getWorld(), packed);
+        if (network == null) {
+            sender.sendMessage("§cNo resolvable network for " + pos(block) + " (needs a sticky piston source).");
+            return;
+        }
+        int spawned = renderer.render(player, block.getWorld(), network);
+        sender.sendMessage("§eRender: §f" + spawned + "§e outlines for network of §f" + network.size() + "§e nodes§7 (run render again to clear)");
+        if (spawned < network.size()) {
+            sender.sendMessage("§cTruncated at " + NetworkRenderer.MAX_DISPLAYS + " displays.");
+        }
+        sender.sendMessage("§a■ source  §9■ sink piston  §b■ sink dropper  §6■ gate piston  §c■ sign-filtered  §d■ sticky piston  §f■ glass  §7■ stained glass = its dye colour");
     }
 
     private long countSinks(Network network) {
@@ -218,7 +246,7 @@ public final class EdenCommand implements CommandExecutor, TabCompleter {
     @Override
     public @NotNull List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String @NotNull [] args) {
         if (args.length == 1) {
-            return Stream.of("inspect", "stats", "explain", "reload", "migrate")
+            return Stream.of("inspect", "stats", "explain", "render", "reload", "migrate")
                     .filter(s -> s.startsWith(args[0].toLowerCase())).toList();
         }
         return List.of();

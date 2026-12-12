@@ -1,6 +1,7 @@
 package at.haha007.edenpipes;
 
 import at.haha007.edenpipes.command.EdenCommand;
+import at.haha007.edenpipes.command.NetworkRenderer;
 import at.haha007.edenpipes.compat.CraftBookCompat;
 import at.haha007.edenpipes.config.EdenConfig;
 import at.haha007.edenpipes.config.Variables;
@@ -29,6 +30,7 @@ public final class EdenPipesPlugin extends JavaPlugin {
     private BlockIndex index;
     private SignCache signCache;
     private PulseEngine engine;
+    private NetworkRenderer renderer;
 
     @Override
     public void onEnable() {
@@ -45,6 +47,8 @@ public final class EdenPipesPlugin extends JavaPlugin {
 
         getServer().getPluginManager().registerEvents(
                 new PipeListeners(engine, index, signCache, () -> config), this);
+        renderer = new NetworkRenderer(this);
+        getServer().getPluginManager().registerEvents(renderer, this);
         var command = getCommand("edenpipes");
         if (command != null) {
             var executor = new EdenCommand(this);
@@ -70,6 +74,7 @@ public final class EdenPipesPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (renderer != null) renderer.clearAll();
         if (engine != null) engine.clear();
         if (index != null) index.clear();
         if (signCache != null) signCache.clear();
@@ -85,6 +90,7 @@ public final class EdenPipesPlugin extends JavaPlugin {
     @SuppressWarnings("unused") // public plugin API, consumed by external plugins
     public PortRegistry ports() { return ports; }
     public PulseEngine engine() { return engine; }
+    public NetworkRenderer renderer() { return renderer; }
     public BlockIndex index() { return index; }
     @SuppressWarnings("unused") // public plugin API, consumed by external plugins
     public EdenConfig edenConfig() { return config; }
