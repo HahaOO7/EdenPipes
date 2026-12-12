@@ -6,3 +6,17 @@ api-version: '26.3'
 load: POSTWORLD
 
 authors: [ Haha007 ]
+
+commands:
+  edenpipes:
+    description: EdenPipes administration and inspection
+    usage: /edenpipes <inspect|stats|explain|reload|migrate> [x y z]
+    aliases: [ep]
+
+permissions:
+  edenpipes.sign:
+    description: Create [Pipe] signs
+    default: true
+  edenpipes.admin:
+    description: Reload and migrate EdenPipes
+    default: op

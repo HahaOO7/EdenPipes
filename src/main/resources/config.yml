@@ -1,0 +1,13 @@
+pipes:
+  stack-per-move: true
+  require-sign: false
+  traverse-unloaded-chunks: false   # false: never load chunks during traversal; true: load on demand (CraftBook behaviour)
+limits:                   # performance caps, all configurable
+  max-pulses-per-tick: 64
+  max-items-per-tick: 4096
+  tick-budget-ms: 5.0
+  max-network-blocks: 4096
+compat:
+  craftbook-permissions: true
+  allow-coexist: false    # true: run even while CraftBook's Pipes mechanic is active (unsupported)
+# Filter variables live in variables.yml, not here.
