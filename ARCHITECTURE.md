@@ -72,9 +72,18 @@ recognition. No protection/region checks are performed (§1.7.7).
    `MechanicListenerAdapter` drops pure level changes (15→13) but passes
    both edges, and `Pipes.onBlockRedstoneChange` never checks `isOn()` —
    so power-off pushes again (a 2-tick clock = one push per tick).
-   Sustained unchanged power does not re-fire (no new event exists).
-   EdenPipes trigger condition: `BlockRedstoneEvent` on the piston with
-   `(old > 0) != (new > 0)`.
+   sustained unchanged power does not re-fire (no new event exists).
+   EdenPipes trigger condition (CraftBook's event set only — no
+   `BlockPhysicsEvent` dependency): every neighbouring redstone state update
+   pulls **whether or not it powers the piston** (observer firing beside the
+   piston, wire level change not directed at it). Delivery:
+   `BlockRedstoneEvent` on the piston itself or on a neighbouring redstone
+   component (observer on/off, wire level steps fire it on the component;
+   verified live), `BlockPlaceEvent` of a redstone component beside the
+   piston (covers constant sources like redstone blocks, which never fire
+   `BlockRedstoneEvent`) or of a sticky piston placed already-powered, and
+   `BlockBreakEvent` of a redstone component beside the piston. Pulses are
+   coalesced to at most one per piston per tick.
 2. Source sign filter applied to candidate stacks.
 3. Take from facing block (§3.3 ports). `stack-per-move: true` (default, as
    CraftBook): exactly one full slot stack. `false`: drain all matching stacks.
@@ -257,7 +266,7 @@ flowchart LR
 - Invalidation: per-world, per-chunk epoch counter `Long2IntMap` (chunk keys
   collide across worlds just like positions). Any relevant block change
   bumps that chunk's epoch and lazily evicts networks touching it:
-  place/break/physics of tube/pane/piston/sign materials, piston
+  place/break of tube/pane/piston/sign materials, piston
   extend/retract moving blocks, sign edits — **and place/break of any
   inventory-holding block or jukebox**, since swapping what a piston faces
   flips its role (gate ↔ sink, §1.3.5/§3.3) without any pipe block moving.
@@ -269,8 +278,10 @@ flowchart LR
 
 ### 3.2 Pulse engine
 
-- Trigger (§1.3.1): `BlockRedstoneEvent` on a sticky piston with
-  `(old > 0) != (new > 0)` — every on/off transition, both edges.
+- Trigger (§1.3.1): every neighbouring redstone state update at a sticky
+  piston — `BlockRedstoneEvent` (self or adjacent component),
+  `BlockPlaceEvent`/`BlockBreakEvent` of an adjacent redstone component —
+  powered or not; coalesced 1/piston/tick (see §1.3.1).
 - While tick budget remains, the pulse executes **synchronously in the
   event handler** (CraftBook parity: inventories are read at event time).
   Only overflow goes to the pending queue (`LinkedHashSet` of source
