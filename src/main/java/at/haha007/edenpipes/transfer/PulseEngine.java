@@ -178,6 +178,9 @@ public final class PulseEngine {
                     return;
                 }
             } else if (result.network() == null) {
+                // Block in transit (MOVING_PISTON) in the path: skip this pulse;
+                // the block settles silently, so the next pulse must rebuild.
+                lastOutcomes.put(ref, new Outcome(0, 0, 0, 0, "moving piston in path, skipped"));
                 return;
             } else {
                 network = result.network();

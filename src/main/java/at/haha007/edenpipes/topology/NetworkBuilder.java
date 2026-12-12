@@ -5,6 +5,7 @@ import at.haha007.edenpipes.filter.PipeFilter;
 import at.haha007.edenpipes.filter.SignCache;
 import at.haha007.edenpipes.index.PackedPos;
 import at.haha007.edenpipes.transfer.PortRegistry;
+import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
@@ -33,6 +34,10 @@ public final class NetworkBuilder {
     private final PortRegistry ports;
     private final SignCache signCache;
     private final Supplier<EdenConfig> config;
+    // Set when a probe touches a MOVING_PISTON: that block settles silently a
+    // tick later (no event), so a network built around it must never be cached.
+    // Main-thread only, reset at the start of every build.
+    private boolean hitMovingPiston;
 
     public NetworkBuilder(PortRegistry ports, SignCache signCache, Supplier<EdenConfig> config) {
         this.ports = ports;
@@ -46,6 +51,7 @@ public final class NetworkBuilder {
      */
     public Result build(World world, long sourcePacked, long deadlineNanos,
                         boolean respectBudget, boolean allowPartial) {
+        hitMovingPiston = false;
         EdenConfig cfg = config.get();
         int max = cfg.maxNetworkBlocks();
 
@@ -64,6 +70,7 @@ public final class NetworkBuilder {
             return new Result(null, false, false);
         }
         addNode(world, sourceBlock, sourcePacked, positions, kinds, facings, filters, sinks, edges, indexByPos, chunkKeys);
+        if (hitMovingPiston) return new Result(null, false, false);
 
         int[] queue = new int[Math.clamp(max, 16, 4096)];
         int qHead = 0, qTail = 0;
@@ -86,6 +93,7 @@ public final class NetworkBuilder {
                 if (!cfg.traverseUnloadedChunks() && !world.isChunkLoaded(nx >> 4, nz >> 4)) continue;
                 Block neighbour = world.getBlockAt(nx, ny, nz);
                 org.bukkit.Material nMat = neighbour.getType();
+                if (nMat == Material.MOVING_PISTON) hitMovingPiston = true;
 
                 long targetPos;
                 org.bukkit.Material targetMat;
@@ -94,6 +102,7 @@ public final class NetworkBuilder {
                     if (!cfg.traverseUnloadedChunks() && !world.isChunkLoaded(bx >> 4, bz >> 4)) continue;
                     Block beyond = world.getBlockAt(bx, by, bz);
                     targetMat = beyond.getType();
+                    if (targetMat == Material.MOVING_PISTON) hitMovingPiston = true;
                     if (!TubeClassifier.isPipeBlock(targetMat)) continue;
                     if (TubeClassifier.paneStepBlocked(fromMat, nMat, targetMat)) continue;
                     targetPos = PackedPos.pack(bx, by, bz);
@@ -110,6 +119,7 @@ public final class NetworkBuilder {
                     targetIdx = positions.size();
                     Block targetBlock = world.getBlockAt(PackedPos.x(targetPos), PackedPos.y(targetPos), PackedPos.z(targetPos));
                     addNode(world, targetBlock, targetPos, positions, kinds, facings, filters, sinks, edges, indexByPos, chunkKeys);
+                    if (hitMovingPiston) return new Result(null, false, false);
                     if (qTail == queue.length) {
                         int[] grown = new int[queue.length * 2];
                         System.arraycopy(queue, 0, grown, 0, queue.length);
@@ -124,6 +134,8 @@ public final class NetworkBuilder {
             }
             if (capped) break;
         }
+
+        if (hitMovingPiston) return new Result(null, false, false);
 
         int n = positions.size();
         int[][] adjacency = new int[n][];
@@ -166,6 +178,7 @@ public final class NetworkBuilder {
             EdenConfig cfg = config.get();
             if (cfg.traverseUnloadedChunks() || world.isChunkLoaded(fx >> 4, fz >> 4)) {
                 Block dest = world.getBlockAt(fx, fy, fz);
+                if (dest.getType() == Material.MOVING_PISTON) hitMovingPiston = true;
                 // Sink only when facing an inventory endpoint that is not itself a pipe node (§1.3.5).
                 if (!TubeClassifier.isPipeBlock(dest.getType()) && ports.isEndpoint(dest)) {
                     sink = Network.SinkKind.PISTON;
