@@ -7,12 +7,6 @@ load: POSTWORLD
 
 authors: [ Haha007 ]
 
-commands:
-  edenpipes:
-    description: EdenPipes administration and inspection
-    usage: /edenpipes <inspect|stats|explain|render|reload|migrate> [x y z]
-    aliases: [ep]
-
 permissions:
   edenpipes.sign:
     description: Create [Pipe] signs

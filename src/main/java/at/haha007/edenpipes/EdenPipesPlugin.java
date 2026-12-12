@@ -13,9 +13,11 @@ import at.haha007.edenpipes.topology.NetworkBuilder;
 import at.haha007.edenpipes.transfer.InventoryPort;
 import at.haha007.edenpipes.transfer.PortRegistry;
 import at.haha007.edenpipes.transfer.PulseEngine;
+import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -49,12 +51,9 @@ public final class EdenPipesPlugin extends JavaPlugin {
                 new PipeListeners(engine, index, signCache, () -> config), this);
         renderer = new NetworkRenderer(this);
         getServer().getPluginManager().registerEvents(renderer, this);
-        var command = getCommand("edenpipes");
-        if (command != null) {
-            var executor = new EdenCommand(this);
-            command.setExecutor(executor);
-            command.setTabCompleter(executor);
-        }
+        getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event ->
+                event.registrar().register(new EdenCommand(this).build(),
+                        "EdenPipes administration and inspection", List.of("ep")));
         getServer().getScheduler().runTaskTimer(this, engine::tick, 1L, 1L);
 
         boolean craftbookActive = CraftBookCompat.isPipesActive();

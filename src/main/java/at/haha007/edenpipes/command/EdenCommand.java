@@ -5,27 +5,29 @@ import at.haha007.edenpipes.filter.PipeFilter;
 import at.haha007.edenpipes.index.PackedPos;
 import at.haha007.edenpipes.topology.Network;
 import at.haha007.edenpipes.topology.TubeClassifier;
+import com.mojang.brigadier.Command;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.tree.LiteralCommandNode;
+import io.papermc.paper.command.brigadier.CommandSourceStack;
+import io.papermc.paper.command.brigadier.Commands;
+import io.papermc.paper.command.brigadier.argument.ArgumentTypes;
+import io.papermc.paper.command.brigadier.argument.resolvers.BlockPositionResolver;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
 import org.bukkit.block.Block;
-import org.bukkit.command.Command;
-import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
-import org.bukkit.command.TabCompleter;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
-import org.jetbrains.annotations.NotNull;
-
-import java.util.stream.Stream;
-
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
 /** /edenpipes inspect | stats | explain | render | reload | migrate (§1.5, §6). */
-public final class EdenCommand implements CommandExecutor, TabCompleter {
+public final class EdenCommand {
 
     private final EdenPipesPlugin plugin;
 
@@ -33,45 +35,84 @@ public final class EdenCommand implements CommandExecutor, TabCompleter {
         this.plugin = plugin;
     }
 
-    @Override
-    public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String @NotNull [] args) {
-        if (args.length == 0) {
-            sender.sendMessage("§eUsage: /edenpipes <inspect|stats|explain|render|reload|migrate> [x y z]");
-            return true;
-        }
-        switch (args[0].toLowerCase()) {
-            case "inspect" -> inspect(sender, args);
-            case "explain" -> explain(sender, args);
-            case "render" -> render(sender, args);
-            case "stats" -> stats(sender);
-            case "reload" -> reload(sender);
-            case "migrate" -> migrate(sender);
-            default -> sender.sendMessage("§cUnknown subcommand. Use inspect|stats|explain|render|reload|migrate.");
-        }
-        return true;
+    /** Brigadier tree for /edenpipes; the ep alias is supplied at registration. */
+    public LiteralCommandNode<CommandSourceStack> build() {
+        var inspectNode = targeted("inspect", this::inspect);
+        var explainNode = targeted("explain", this::explain);
+        var renderNode = targeted("render", this::render);
+        var statsNode = Commands.literal("stats")
+                .executes(ctx -> {
+                    stats(ctx.getSource().getSender());
+                    return Command.SINGLE_SUCCESS;
+                });
+        var reloadNode = Commands.literal("reload")
+                .requires(src -> src.getSender().hasPermission("edenpipes.admin"))
+                .executes(ctx -> {
+                    reload(ctx.getSource().getSender());
+                    return Command.SINGLE_SUCCESS;
+                });
+        var migrateNode = Commands.literal("migrate")
+                .requires(src -> src.getSender().hasPermission("edenpipes.admin"))
+                .executes(ctx -> {
+                    migrate(ctx.getSource().getSender());
+                    return Command.SINGLE_SUCCESS;
+                });
+        return Commands.literal("edenpipes")
+                .executes(ctx -> {
+                    ctx.getSource().getSender().sendMessage("§eUsage: /edenpipes <inspect|stats|explain|render|reload|migrate> [x y z]");
+                    return Command.SINGLE_SUCCESS;
+                })
+                .then(inspectNode)
+                .then(explainNode)
+                .then(renderNode)
+                .then(statsNode)
+                .then(reloadNode)
+                .then(migrateNode)
+                .build();
     }
 
-    private Block targetBlock(CommandSender sender, String[] args) {
-        if (args.length >= 4) {
-            World world = sender instanceof Player p ? p.getWorld() : Bukkit.getWorlds().getFirst();
-            try {
-                return world.getBlockAt(Integer.parseInt(args[1]), Integer.parseInt(args[2]), Integer.parseInt(args[3]));
-            } catch (NumberFormatException e) {
-                sender.sendMessage("§cCoordinates must be numbers.");
-                return null;
-            }
-        }
+    private LiteralArgumentBuilder<CommandSourceStack> targeted(String name, TargetAction action) {
+        var builder = Commands.literal(name)
+                .executes(ctx -> {
+                    action.run(ctx.getSource().getSender(), null);
+                    return Command.SINGLE_SUCCESS;
+                });
+        builder.then(Commands.argument("pos", ArgumentTypes.blockPosition())
+                .executes(ctx -> {
+                    action.run(ctx.getSource().getSender(), blockAt(ctx));
+                    return Command.SINGLE_SUCCESS;
+                }));
+        return builder;
+    }
+
+    // BlockPosition (returned by ArgumentTypes.blockPosition()) is @Experimental in Paper.
+    @SuppressWarnings("UnstableApiUsage")
+
+    private Block blockAt(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+        var pos = ctx.getArgument("pos", BlockPositionResolver.class).resolve(ctx.getSource());
+        World world = ctx.getSource().getLocation().getWorld();
+        if (world == null) world = Bukkit.getWorlds().getFirst();
+        return world.getBlockAt((int) pos.x(), (int) pos.y(), (int) pos.z());
+    }
+
+    @FunctionalInterface
+    private interface TargetAction {
+        void run(CommandSender sender, Block block) throws CommandSyntaxException;
+    }
+
+    private Block targetBlock(CommandSender sender, Block explicit) {
+        if (explicit != null) return explicit;
         if (sender instanceof Player p) {
             Block targeted = p.getTargetBlockExact(6);
             if (targeted == null) sender.sendMessage("§cLook at a block within 6 blocks, or pass x y z.");
             return targeted;
         }
-        sender.sendMessage("§cConsole must pass x y z.");
+        sender.sendMessage("§cConsole must pass a block position (x y z).");
         return null;
     }
 
-    private void inspect(CommandSender sender, String[] args) {
-        Block block = targetBlock(sender, args);
+    private void inspect(CommandSender sender, Block explicit) {
+        Block block = targetBlock(sender, explicit);
         if (block == null) return;
         sender.sendMessage("§eBlock §f" + block.getType() + " §eat " + pos(block)
                 + " kind=§f" + TubeClassifier.kindOf(block.getType()));
@@ -84,8 +125,8 @@ public final class EdenCommand implements CommandExecutor, TabCompleter {
         }
     }
 
-    private void explain(CommandSender sender, String[] args) {
-        Block block = targetBlock(sender, args);
+    private void explain(CommandSender sender, Block explicit) {
+        Block block = targetBlock(sender, explicit);
         if (block == null) return;
         // Walk back to the source piston when a network member is targeted: explain is per-source.
         if (TubeClassifier.kindOf(block.getType()) != TubeClassifier.TubeKind.STICKY_PISTON) {
@@ -124,7 +165,7 @@ public final class EdenCommand implements CommandExecutor, TabCompleter {
         }
     }
 
-    private void render(CommandSender sender, String[] args) {
+    private void render(CommandSender sender, Block explicit) {
         if (!(sender instanceof Player player)) {
             sender.sendMessage("§cRender outlines are shown to a player; run this in-game.");
             return;
@@ -135,7 +176,7 @@ public final class EdenCommand implements CommandExecutor, TabCompleter {
             sender.sendMessage("§7Render cleared (" + cleared + " outlines removed).");
             return;
         }
-        Block block = targetBlock(sender, args);
+        Block block = targetBlock(sender, explicit);
         if (block == null) return;
         long packed = PackedPos.pack(block.getX(), block.getY(), block.getZ());
         Network network = plugin.engine().explainNetwork(block.getWorld(), packed);
@@ -172,19 +213,11 @@ public final class EdenCommand implements CommandExecutor, TabCompleter {
     }
 
     private void reload(CommandSender sender) {
-        if (!sender.hasPermission("edenpipes.admin")) {
-            sender.sendMessage("§cRequires edenpipes.admin.");
-            return;
-        }
         plugin.reloadAll();
         sender.sendMessage("§aEdenPipes config + variables reloaded; sign/network caches cleared.");
     }
 
     private void migrate(CommandSender sender) {
-        if (!sender.hasPermission("edenpipes.admin")) {
-            sender.sendMessage("§cRequires edenpipes.admin.");
-            return;
-        }
         File craftbookConfig = at.haha007.edenpipes.compat.CraftBookCompat.craftBookConfigFile();
         if (craftbookConfig == null) {
             sender.sendMessage("§cCraftBook config.yml not found; nothing to migrate.");
@@ -243,14 +276,6 @@ public final class EdenCommand implements CommandExecutor, TabCompleter {
         sender.sendMessage("§aMigration applied; config + variables reloaded.");
     }
 
-    @Override
-    public @NotNull List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, @NotNull String @NotNull [] args) {
-        if (args.length == 1) {
-            return Stream.of("inspect", "stats", "explain", "render", "reload", "migrate")
-                    .filter(s -> s.startsWith(args[0].toLowerCase())).toList();
-        }
-        return List.of();
-    }
 
     private static String pos(Block b) {
         return b.getX() + "," + b.getY() + "," + b.getZ() + " (" + b.getWorld().getName() + ")";
