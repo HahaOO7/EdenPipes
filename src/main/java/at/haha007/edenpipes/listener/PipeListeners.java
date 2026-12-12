@@ -15,6 +15,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockDispenseEvent;
 import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.block.BlockFromToEvent;
 import org.bukkit.event.block.BlockPistonExtendEvent;
@@ -191,6 +192,20 @@ public final class PipeListeners implements Listener {
         // listen to; evict so no stale cached filter/network survives it.
         else if (block.getRelative(org.bukkit.block.BlockFace.UP).getType().name().endsWith("SIGN")) {
             invalidate(block);
+        }
+    }
+
+    // A dispenser placing a block (e.g. a shulker box in a loader) fires no
+    // BlockPlaceEvent, so without this the network cached while the spot was
+    // empty stays a gate forever. Invalidate dispenser + facing block coords
+    // (position-based, so handler timing vs. the actual placement is fine).
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onDispense(BlockDispenseEvent event) {
+        if (!TubeClassifier.isInvalidationRelevant(event.getItem().getType())) return;
+        Block dispenser = event.getBlock();
+        invalidate(dispenser);
+        if (dispenser.getBlockData() instanceof org.bukkit.block.data.Directional d) {
+            invalidate(dispenser.getRelative(d.getFacing()));
         }
     }
 

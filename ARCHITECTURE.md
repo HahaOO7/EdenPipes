@@ -270,6 +270,9 @@ flowchart LR
   extend/retract moving blocks, sign edits — **and place/break of any
   inventory-holding block or jukebox**, since swapping what a piston faces
   flips its role (gate ↔ sink, §1.3.5/§3.3) without any pipe block moving.
+  Dispenser-placed blocks (e.g. a shulker box in a loader) fire no
+  `BlockPlaceEvent`, so `BlockDispenseEvent` of a relevant item invalidates
+  the dispenser and its facing block too.
   No eager rebuild storms.
 - Chunk unload: networks touching the chunk are evicted; rebuilt lazily on
   next pulse. Chunk load: **no scan** (avoids load-time lag spikes).

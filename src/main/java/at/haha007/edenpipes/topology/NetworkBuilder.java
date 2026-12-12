@@ -160,6 +160,9 @@ public final class NetworkBuilder {
             int fx = PackedPos.x(packedPos) + facing.getModX();
             int fy = PackedPos.y(packedPos) + facing.getModY();
             int fz = PackedPos.z(packedPos) + facing.getModZ();
+            // The facing block decides sink vs gate, so its chunk must invalidate this
+            // network when the destination is placed/broken across a chunk border.
+            chunkKeys.add(PackedPos.chunkKeyOf(PackedPos.pack(fx, fy, fz)));
             EdenConfig cfg = config.get();
             if (cfg.traverseUnloadedChunks() || world.isChunkLoaded(fx >> 4, fz >> 4)) {
                 Block dest = world.getBlockAt(fx, fy, fz);

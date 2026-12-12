@@ -17,8 +17,8 @@ public final class TubeClassifier {
     private static final boolean[] RELEVANT = new boolean[Material.values().length];
 
     private static final Set<String> INVENTORY_MATERIALS = Set.of(
-            "CHEST", "TRAPPED_CHEST", "BARREL", "HOPPER", "DISPENSER", "FURNACE",
-            "BLAST_FURNACE", "SMOKER", "CRAFTER", "JUKEBOX");
+            "CHEST", "TRAPPED_CHEST", "BARREL", "HOPPER", "DISPENSER", "DROPPER", "FURNACE",
+            "BLAST_FURNACE", "SMOKER", "CRAFTER", "JUKEBOX", "SHULKER_BOX");
 
     static {
         for (Material m : Material.values()) {
