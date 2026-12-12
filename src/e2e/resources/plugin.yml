@@ -1,0 +1,11 @@
+name: EdenPipesE2E
+version: '1.0'
+
+main: at.haha007.edenpipes.e2e.E2EPlugin
+api-version: '26.3'
+load: POSTWORLD
+
+depend: [EdenPipes]
+
+authors: [Haha007]
+description: Live-server end-to-end test harness for EdenPipes (not shipped).
