@@ -3,6 +3,7 @@ package at.haha007.edenpipes.topology;
 import at.haha007.edenpipes.config.EdenConfig;
 import at.haha007.edenpipes.filter.PipeFilter;
 import at.haha007.edenpipes.filter.SignCache;
+import at.haha007.edenpipes.index.LongIntMap;
 import at.haha007.edenpipes.index.PackedPos;
 import at.haha007.edenpipes.transfer.PortRegistry;
 import org.bukkit.Material;
@@ -11,18 +12,19 @@ import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.Directional;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.Arrays;
 import java.util.function.Supplier;
 
 /**
  * Flood-fill topology builder (§3.1). Pane steps jump to the block beyond the pane
  * (§1.1); glass/pane colour rules gate every step. Budget-checked every 256 nodes:
  * on overrun it aborts without a partial cache entry (§3.1).
+ *
+ * <p>Hot-path shape (measured: a rebuild must stay well under CraftBook's per-pulse
+ * full walk or post-edit pulses lose): primitive growable arrays (no boxing), each
+ * block probed exactly once (material kept for the colour rules), and
+ * {@code getBlockData()} only for pistons — facing is only ever read for those.
+ * Node discovery order and edge order match the naive builder exactly.
  */
 public final class NetworkBuilder {
 
@@ -45,6 +47,68 @@ public final class NetworkBuilder {
         this.config = config;
     }
 
+    /** Mutable per-build scratch, allocated once per build and trimmed into the Network. */
+    private static final class State {
+        long[] positions;
+        Material[] materials; // probed once at discovery; fromMat for colour rules
+        TubeClassifier.TubeKind[] kinds;
+        BlockFace[] facings;
+        PipeFilter[] filters;
+        Network.SinkKind[] sinks;
+        long[] chunkKeys; // deduped via chunkSet, insertion order
+        final LongIntMap chunkSet = new LongIntMap(64);
+        int[] edgeStart; // -1 until the node is expanded
+        int[] edgeCount;
+        int[] edgeEnds;
+        int n;
+        int chunkN;
+        int edgeN;
+        final LongIntMap indexByPos;
+
+        State(int capacity) {
+            positions = new long[capacity];
+            materials = new Material[capacity];
+            kinds = new TubeClassifier.TubeKind[capacity];
+            facings = new BlockFace[capacity];
+            filters = new PipeFilter[capacity];
+            sinks = new Network.SinkKind[capacity];
+            chunkKeys = new long[Math.min(capacity, 64)];
+            edgeStart = new int[capacity];
+            edgeCount = new int[capacity];
+            Arrays.fill(edgeStart, -1);
+            edgeEnds = new int[capacity * 2];
+            indexByPos = new LongIntMap(capacity);
+        }
+
+        void ensureNodeCapacity() {
+            if (n < positions.length) return;
+            int newCap = positions.length * 2;
+            positions = Arrays.copyOf(positions, newCap);
+            materials = Arrays.copyOf(materials, newCap);
+            kinds = Arrays.copyOf(kinds, newCap);
+            facings = Arrays.copyOf(facings, newCap);
+            filters = Arrays.copyOf(filters, newCap);
+            sinks = Arrays.copyOf(sinks, newCap);
+            // chunkKeys grows independently in addChunkKey; not tied to node capacity
+            int oldCap = edgeStart.length;
+            edgeStart = Arrays.copyOf(edgeStart, newCap);
+            Arrays.fill(edgeStart, oldCap, newCap, -1);
+            edgeCount = Arrays.copyOf(edgeCount, newCap);
+        }
+
+        void addChunkKey(long key) {
+            if (chunkSet.get(key, -1) >= 0) return;
+            chunkSet.put(key, 1);
+            if (chunkN == chunkKeys.length) chunkKeys = Arrays.copyOf(chunkKeys, chunkKeys.length * 2);
+            chunkKeys[chunkN++] = key;
+        }
+
+        void addEdge(int target) {
+            if (edgeN == edgeEnds.length) edgeEnds = Arrays.copyOf(edgeEnds, edgeEnds.length * 2);
+            edgeEnds[edgeN++] = target;
+        }
+    }
+
     /**
      * @param deadlineNanos budget deadline; ignored when {@code respectBudget} is false (fallback walk)
      * @param allowPartial  when true (fallback §3.5), hitting the block cap returns the partial graph
@@ -54,22 +118,17 @@ public final class NetworkBuilder {
         hitMovingPiston = false;
         EdenConfig cfg = config.get();
         int max = cfg.maxNetworkBlocks();
-
-        List<Long> positions = new ArrayList<>();
-        List<TubeClassifier.TubeKind> kinds = new ArrayList<>();
-        List<BlockFace> facings = new ArrayList<>();
-        List<PipeFilter> filters = new ArrayList<>();
-        List<Network.SinkKind> sinks = new ArrayList<>();
-        List<List<Integer>> edges = new ArrayList<>();
-        Map<Long, Integer> indexByPos = new HashMap<>();
-        Set<Long> chunkKeys = new HashSet<>();
+        boolean traverseUnloaded = cfg.traverseUnloadedChunks();
 
         int sx = PackedPos.x(sourcePacked), sy = PackedPos.y(sourcePacked), sz = PackedPos.z(sourcePacked);
         Block sourceBlock = world.getBlockAt(sx, sy, sz);
-        if (TubeClassifier.kindOf(sourceBlock.getType()) != TubeClassifier.TubeKind.STICKY_PISTON) {
+        Material sourceMat = sourceBlock.getType();
+        if (TubeClassifier.kindOf(sourceMat) != TubeClassifier.TubeKind.STICKY_PISTON) {
             return new Result(null, false, false);
         }
-        addNode(world, sourceBlock, sourcePacked, positions, kinds, facings, filters, sinks, edges, indexByPos, chunkKeys);
+
+        State s = new State(Math.clamp(max, 16, 1024));
+        addNode(s, world, cfg, sourceBlock, sourceMat, sourcePacked);
         if (hitMovingPiston) return new Result(null, false, false);
 
         int[] queue = new int[Math.clamp(max, 16, 4096)];
@@ -77,6 +136,10 @@ public final class NetworkBuilder {
         queue[qTail++] = 0;
         int expanded = 0;
         boolean capped = false;
+        // Single-entry chunk-loaded cache: correct regardless of hit rate, and
+        // loaded state cannot change mid-build when traversal does not load chunks.
+        int lastChunkX = Integer.MIN_VALUE, lastChunkZ = Integer.MIN_VALUE;
+        boolean lastChunkLoaded = false;
 
         while (qHead < qTail) {
             int node = queue[qHead++];
@@ -84,41 +147,60 @@ public final class NetworkBuilder {
             if (respectBudget && (expanded & 0xFF) == 0 && System.nanoTime() > deadlineNanos) {
                 return new Result(null, false, true);
             }
-            long nodePos = positions.get(node);
+            long nodePos = s.positions[node];
             int x = PackedPos.x(nodePos), y = PackedPos.y(nodePos), z = PackedPos.z(nodePos);
-            org.bukkit.Material fromMat = world.getBlockAt(x, y, z).getType();
+            Material fromMat = s.materials[node];
+            s.edgeStart[node] = s.edgeN;
+            s.edgeCount[node] = 0;
 
             for (BlockFace dir : DIRS) {
                 int nx = x + dir.getModX(), ny = y + dir.getModY(), nz = z + dir.getModZ();
-                if (!cfg.traverseUnloadedChunks() && !world.isChunkLoaded(nx >> 4, nz >> 4)) continue;
+                if (!traverseUnloaded) {
+                    int cx = nx >> 4, cz = nz >> 4;
+                    if (cx != lastChunkX || cz != lastChunkZ) {
+                        lastChunkX = cx;
+                        lastChunkZ = cz;
+                        lastChunkLoaded = world.isChunkLoaded(cx, cz);
+                    }
+                    if (!lastChunkLoaded) continue;
+                }
                 Block neighbour = world.getBlockAt(nx, ny, nz);
-                org.bukkit.Material nMat = neighbour.getType();
+                Material nMat = neighbour.getType();
                 if (nMat == Material.MOVING_PISTON) hitMovingPiston = true;
 
                 long targetPos;
-                org.bukkit.Material targetMat;
+                Material targetMat = nMat; // overwritten in both branches below
+                Block targetBlock;
                 if (TubeClassifier.isPane(nMat)) {
                     int bx = nx + dir.getModX(), by = ny + dir.getModY(), bz = nz + dir.getModZ();
-                    if (!cfg.traverseUnloadedChunks() && !world.isChunkLoaded(bx >> 4, bz >> 4)) continue;
+                    if (!traverseUnloaded) {
+                        int cx = bx >> 4, cz = bz >> 4;
+                        if (cx != lastChunkX || cz != lastChunkZ) {
+                            lastChunkX = cx;
+                            lastChunkZ = cz;
+                            lastChunkLoaded = world.isChunkLoaded(cx, cz);
+                        }
+                        if (!lastChunkLoaded) continue;
+                    }
                     Block beyond = world.getBlockAt(bx, by, bz);
                     targetMat = beyond.getType();
                     if (targetMat == Material.MOVING_PISTON) hitMovingPiston = true;
                     if (!TubeClassifier.isPipeBlock(targetMat)) continue;
                     if (TubeClassifier.paneStepBlocked(fromMat, nMat, targetMat)) continue;
                     targetPos = PackedPos.pack(bx, by, bz);
+                    targetBlock = beyond;
                 } else {
                     if (!TubeClassifier.isPipeBlock(nMat)) continue;
                     if (TubeClassifier.glassStepBlocked(fromMat, nMat)) continue;
                     targetPos = PackedPos.pack(nx, ny, nz);
+                    targetBlock = neighbour;
                 }
 
-                Integer existing = indexByPos.get(targetPos);
-                int targetIdx;
-                if (existing == null) {
-                    if (positions.size() >= max) { capped = true; break; }
-                    targetIdx = positions.size();
-                    Block targetBlock = world.getBlockAt(PackedPos.x(targetPos), PackedPos.y(targetPos), PackedPos.z(targetPos));
-                    addNode(world, targetBlock, targetPos, positions, kinds, facings, filters, sinks, edges, indexByPos, chunkKeys);
+                int targetIdx = s.indexByPos.get(targetPos, -1);
+                if (targetIdx < 0) {
+                    if (s.n >= max) { capped = true; break; }
+                    targetIdx = s.n;
+                    addNode(s, world, cfg, targetBlock, targetMat, targetPos);
                     if (hitMovingPiston) return new Result(null, false, false);
                     if (qTail == queue.length) {
                         int[] grown = new int[queue.length * 2];
@@ -126,46 +208,48 @@ public final class NetworkBuilder {
                         queue = grown;
                     }
                     queue[qTail++] = targetIdx;
-                } else {
-                    targetIdx = existing;
                 }
-                List<Integer> out = edges.get(node);
-                if (!out.contains(targetIdx)) out.add(targetIdx);
+                // Dedup within this node's just-appended segment (out-degree <= 6).
+                boolean dup = false;
+                for (int e = s.edgeStart[node]; e < s.edgeN; e++) {
+                    if (s.edgeEnds[e] == targetIdx) { dup = true; break; }
+                }
+                if (!dup) {
+                    s.addEdge(targetIdx);
+                    s.edgeCount[node]++;
+                }
             }
             if (capped) break;
         }
 
         if (hitMovingPiston) return new Result(null, false, false);
 
-        int n = positions.size();
+        int n = s.n;
         int[][] adjacency = new int[n][];
         for (int i = 0; i < n; i++) {
-            List<Integer> e = edges.get(i);
-            adjacency[i] = new int[e.size()];
-            for (int j = 0; j < e.size(); j++) adjacency[i][j] = e.get(j);
+            int start = s.edgeStart[i];
+            adjacency[i] = start < 0 ? new int[0]
+                    : Arrays.copyOfRange(s.edgeEnds, start, start + s.edgeCount[i]);
         }
+        long[] chunkKeys = Arrays.copyOf(s.chunkKeys, s.chunkN);
         Network network = new Network(
-                positions.stream().mapToLong(Long::longValue).toArray(),
-
-                kinds.toArray(new TubeClassifier.TubeKind[0]),
-                facings.toArray(new BlockFace[0]),
-                filters.toArray(new PipeFilter[0]),
-                sinks.toArray(new Network.SinkKind[0]),
-                adjacency, chunkKeys, capped && !allowPartial);
+                Arrays.copyOf(s.positions, n),
+                Arrays.copyOf(s.kinds, n),
+                Arrays.copyOf(s.facings, n),
+                Arrays.copyOf(s.filters, n),
+                Arrays.copyOf(s.sinks, n),
+                adjacency, chunkKeys, s.indexByPos, capped && !allowPartial);
         if (capped && !allowPartial) return new Result(network, true, false);
         return new Result(network, capped, false);
     }
 
-    private void addNode(World world, Block block, long packedPos,
-                         List<Long> positions, List<TubeClassifier.TubeKind> kinds, List<BlockFace> facings,
-                         List<PipeFilter> filters, List<Network.SinkKind> sinks, List<List<Integer>> edges,
-                         Map<Long, Integer> indexByPos, Set<Long> chunkKeys) {
-        org.bukkit.Material mat = block.getType();
+    private void addNode(State s, World world, EdenConfig cfg, Block block, Material mat, long packedPos) {
         TubeClassifier.TubeKind kind = TubeClassifier.kindOf(mat);
-        BlockFace facing = block.getBlockData() instanceof Directional d ? d.getFacing() : BlockFace.SELF;
+        BlockFace facing = BlockFace.SELF;
         PipeFilter filter = null;
         Network.SinkKind sink = Network.SinkKind.NONE;
         if (kind == TubeClassifier.TubeKind.PISTON || kind == TubeClassifier.TubeKind.STICKY_PISTON) {
+            facing = block.getBlockData() instanceof Directional d ? d.getFacing() : BlockFace.SELF;
             filter = signCache.lookup(block);
         }
         if (kind == TubeClassifier.TubeKind.PISTON) {
@@ -174,26 +258,28 @@ public final class NetworkBuilder {
             int fz = PackedPos.z(packedPos) + facing.getModZ();
             // The facing block decides sink vs gate, so its chunk must invalidate this
             // network when the destination is placed/broken across a chunk border.
-            chunkKeys.add(PackedPos.chunkKeyOf(PackedPos.pack(fx, fy, fz)));
-            EdenConfig cfg = config.get();
+            s.addChunkKey(PackedPos.chunkKeyOf(PackedPos.pack(fx, fy, fz)));
             if (cfg.traverseUnloadedChunks() || world.isChunkLoaded(fx >> 4, fz >> 4)) {
                 Block dest = world.getBlockAt(fx, fy, fz);
-                if (dest.getType() == Material.MOVING_PISTON) hitMovingPiston = true;
+                Material destMat = dest.getType();
+                if (destMat == Material.MOVING_PISTON) hitMovingPiston = true;
                 // Sink only when facing an inventory endpoint that is not itself a pipe node (§1.3.5).
-                if (!TubeClassifier.isPipeBlock(dest.getType()) && ports.isEndpoint(dest)) {
+                if (!TubeClassifier.isPipeBlock(destMat) && ports.isEndpoint(dest)) {
                     sink = Network.SinkKind.PISTON;
                 }
             }
         } else if (kind == TubeClassifier.TubeKind.DROPPER) {
             sink = Network.SinkKind.DROPPER;
         }
-        indexByPos.put(packedPos, positions.size());
-        positions.add(packedPos);
-        kinds.add(kind);
-        facings.add(facing);
-        filters.add(filter);
-        sinks.add(sink);
-        edges.add(new ArrayList<>());
-        chunkKeys.add(PackedPos.chunkKeyOf(packedPos));
+        s.ensureNodeCapacity();
+        int idx = s.n++;
+        s.indexByPos.put(packedPos, idx);
+        s.positions[idx] = packedPos;
+        s.materials[idx] = mat;
+        s.kinds[idx] = kind;
+        s.facings[idx] = facing;
+        s.filters[idx] = filter;
+        s.sinks[idx] = sink;
+        s.addChunkKey(PackedPos.chunkKeyOf(packedPos));
     }
 }

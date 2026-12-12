@@ -141,7 +141,7 @@ public final class EdenCommand {
         sender.sendMessage("§eNetwork for §f" + pos(block));
         sender.sendMessage("§7Nodes: §f" + network.size() + "§7  sinks: §f" + countSinks(network)
                 + "§7  hasGates: §f" + network.hasGates() + "§7  tooLarge: §f" + network.tooLarge()
-                + "§7  chunks: §f" + network.chunkKeys().size());
+                + "§7  chunks: §f" + network.chunkKeys().length);
         for (int i = 0; i < network.size(); i++) {
             if (network.kind(i) == TubeClassifier.TubeKind.OTHER) continue;
             long p = network.position(i);

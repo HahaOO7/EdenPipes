@@ -1,11 +1,8 @@
 package at.haha007.edenpipes.topology;
 
 import at.haha007.edenpipes.filter.PipeFilter;
+import at.haha007.edenpipes.index.LongIntMap;
 import org.bukkit.block.BlockFace;
-
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Set;
 
 /** Immutable cached topology for one connected pipe network (§3.1). Built once, evicted on epoch bump. */
 public final class Network {
@@ -18,14 +15,14 @@ public final class Network {
     final PipeFilter[] pistonFilters; // piston/sticky nodes only, null = no [Pipe] sign
     final SinkKind[] sinks;
     final int[][] adjacency; // directed edges, node indices
-    final Map<Long, Integer> indexByPos = new HashMap<>();
-    final Set<Long> chunkKeys;
+    final LongIntMap indexByPos;
+    final long[] chunkKeys;
     private final boolean hasGates;
     private final boolean tooLarge;
 
     Network(long[] positions, TubeClassifier.TubeKind[] kinds, BlockFace[] facings,
             PipeFilter[] pistonFilters, SinkKind[] sinks, int[][] adjacency,
-            Set<Long> chunkKeys, boolean tooLarge) {
+            long[] chunkKeys, LongIntMap indexByPos, boolean tooLarge) {
         this.positions = positions;
         this.kinds = kinds;
         this.facings = facings;
@@ -34,10 +31,13 @@ public final class Network {
         this.adjacency = adjacency;
         this.chunkKeys = chunkKeys;
         this.tooLarge = tooLarge;
+        this.indexByPos = indexByPos;
         boolean gates = false;
         for (int i = 0; i < kinds.length; i++) {
-            indexByPos.put(positions[i], i);
-            if (kinds[i] == TubeClassifier.TubeKind.PISTON && sinks[i] == SinkKind.NONE) gates = true;
+            if (kinds[i] == TubeClassifier.TubeKind.PISTON && sinks[i] == SinkKind.NONE) {
+                gates = true;
+                break;
+            }
         }
         this.hasGates = gates;
     }
@@ -45,11 +45,10 @@ public final class Network {
     public int size() { return positions.length; }
     public boolean hasGates() { return hasGates; }
     public boolean tooLarge() { return tooLarge; }
-    public Set<Long> chunkKeys() { return chunkKeys; }
+    public long[] chunkKeys() { return chunkKeys; }
 
     public int indexOf(long packedPos) {
-        Integer i = indexByPos.get(packedPos);
-        return i == null ? -1 : i;
+        return indexByPos.get(packedPos, -1);
     }
 
     public long position(int node) { return positions[node]; }

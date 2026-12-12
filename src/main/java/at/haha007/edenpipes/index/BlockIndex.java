@@ -39,7 +39,7 @@ public final class BlockIndex {
         for (long pos : networkPositions(network)) {
             wi.byPos.put(pos, network);
         }
-        for (Long chunkKey : network.chunkKeys()) {
+        for (long chunkKey : network.chunkKeys()) {
             wi.byChunk.computeIfAbsent(chunkKey, _ -> new HashSet<>()).add(network);
         }
     }
@@ -66,7 +66,7 @@ public final class BlockIndex {
         for (long pos : networkPositions(network)) {
             if (wi.byPos.get(pos) == network) wi.byPos.remove(pos);
         }
-        for (Long chunkKey : network.chunkKeys()) {
+        for (long chunkKey : network.chunkKeys()) {
             Set<Network> set = wi.byChunk.get(chunkKey);
             if (set != null) {
                 set.remove(network);
