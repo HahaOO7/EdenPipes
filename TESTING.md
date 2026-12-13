@@ -29,7 +29,19 @@ on the server main thread:
 Current scenarios: `straightTube`, `includeFilterSkipsDirt`, `excludeFilter`,
 `fullDestinationReturnsToSource`, `twoPulsesMoveTwoStacks`,
 `mismatchedStainedGlassBlocks`, `paneIntersectionPasses`, `gatePistonFilter`,
-`furnaceResultIsSource`, `branchSecondSinkWhenFirstFull`.
+`furnaceResultIsSource`, `branchSecondSinkWhenFirstFull`, plus a container
+matrix (§3.3) covering every port type as source and sink:
+`genericSource/Sink_<trapped_chest|barrel|hopper|shulker_box|dispenser|brewing_stand|copper_chest>`
+(copper-chest oxidation/waxed variants and coloured shulkers share the same
+block-state class and invalidation suffix rules, covered representatively),
+`furnaceSourceResultOnly_<blast_furnace|smoker>` + `furnaceResultIsSource`,
+`furnaceSinkInputOnly_<furnace|blast_furnace|smoker>` (fuel/result slots never
+written) + `furnaceSinkMergeThenLeftoverReturns`, `crafterSourceAnySlot`,
+`crafterSinkRespectsDisabledSlots`, `jukeboxSourcePlayingRecord` (a record in a jukebox is always playing —
+inserting one starts playback, so there is no silent-record state to test),
+`jukeboxSinkEmptyAcceptsRecord`,
+`jukeboxSinkOccupiedRejectsRecord`, `jukeboxSinkNonRecordRejects`,
+`dropperNeverSource`, `dropperMidNetworkEjects`.
 
 ### Writing a scenario
 

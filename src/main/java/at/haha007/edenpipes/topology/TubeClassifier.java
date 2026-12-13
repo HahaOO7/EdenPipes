@@ -18,7 +18,7 @@ public final class TubeClassifier {
 
     private static final Set<String> INVENTORY_MATERIALS = Set.of(
             "CHEST", "TRAPPED_CHEST", "BARREL", "HOPPER", "DISPENSER", "DROPPER", "FURNACE",
-            "BLAST_FURNACE", "SMOKER", "CRAFTER", "JUKEBOX", "SHULKER_BOX");
+            "BLAST_FURNACE", "SMOKER", "CRAFTER", "JUKEBOX", "SHULKER_BOX", "BREWING_STAND");
 
     static {
         for (Material m : Material.values()) {
@@ -39,7 +39,8 @@ public final class TubeClassifier {
             COLORS[m.ordinal()] = color;
             RELEVANT[m.ordinal()] = kind != TubeKind.OTHER
                     || INVENTORY_MATERIALS.contains(n)
-                    || n.endsWith("_SHULKER_BOX");
+                    || n.endsWith("_SHULKER_BOX")
+                    || n.equals("COPPER_CHEST") || n.endsWith("_COPPER_CHEST");
         }
     }
 

@@ -3,6 +3,10 @@ package at.haha007.edenpipes.e2e;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
+import org.bukkit.block.Crafter;
+import org.bukkit.block.Jukebox;
+import org.bukkit.entity.Item;
+import org.bukkit.inventory.ItemStack;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -48,14 +52,31 @@ final class Scenarios {
 
     /** src chest, source piston, `glass` tube blocks, sink piston, dst chest. Returns {src, dst}. */
     private static Block[] straight(Fixture f, Material... glass) {
-        Block src = f.set(-1, 0, 0, Material.CHEST);
+        return straightWith(f, Material.CHEST, Material.CHEST, glass);
+    }
+
+    /** Like {@link #straight} but with endpoint container types of the caller's choice. */
+    private static Block[] straightWith(Fixture f, Material srcType, Material dstType, Material... glass) {
+        Block src = f.set(-1, 0, 0, srcType);
         f.setFacing(0, 0, 0, Material.STICKY_PISTON, BlockFace.WEST);
         int x = 1;
         for (Material g : glass) f.set(x++, 0, 0, g);
         f.setFacing(x, 0, 0, Material.PISTON, BlockFace.EAST);
-        Block dst = f.set(x + 1, 0, 0, Material.CHEST);
+        Block dst = f.set(x + 1, 0, 0, dstType);
         f.leverBesideSource();
         return new Block[]{src, dst};
+    }
+
+    private static void setJukeboxRecord(Block block, Material disc) {
+        var j = (Jukebox) block.getState();
+        j.setRecord(new ItemStack(disc));
+        j.setPlaying(disc);
+        j.update(true, false);
+    }
+
+    private static Material jukeboxRecordType(Fixture f, int dx) {
+        var j = (Jukebox) f.at(dx, 0, 0).getState();
+        return j.getRecord().getType(); // AIR when empty
     }
 
     static List<Scenario> all() {
@@ -204,6 +225,189 @@ final class Scenarios {
             Block dstFull = f.at(4, 0, 0), dstEmpty = f.at(1, 0, -3);
             c.eq(64, f.count(dstEmpty, Material.STONE), "north dst stone " + f.describe(dstEmpty));
             c.eq(0, f.count(dstFull, Material.STONE), "east dst no stone " + f.describe(dstFull));
+        }));
+
+        // ---- Container matrix (§3.3): every port type as source and as sink ----
+        // Generic port: all slots both ways. (CHEST covered by straightTube et al.)
+
+        for (Material mat : new Material[]{Material.TRAPPED_CHEST, Material.BARREL, Material.HOPPER,
+                Material.SHULKER_BOX, Material.DISPENSER, Material.BREWING_STAND, Material.COPPER_CHEST}) {
+            out.add(scenario("genericSource_" + mat.name().toLowerCase(), f -> {
+                Block[] p = straightWith(f, mat, Material.CHEST, Material.GLASS);
+                f.fill(p[0], 0, Fixture.stack(Material.STONE, 17));
+                f.pulseAt(2);
+            }, (f, c) -> {
+                Block dst = f.at(3, 0, 0);
+                c.eq(17, f.count(dst, Material.STONE), "dst stone " + f.describe(dst));
+            }));
+
+            out.add(scenario("genericSink_" + mat.name().toLowerCase(), f -> {
+                Block[] p = straightWith(f, Material.CHEST, mat, Material.GLASS);
+                f.fill(p[0], 0, Fixture.stack(Material.STONE, 17));
+                f.pulseAt(2);
+            }, (f, c) -> {
+                Block dst = f.at(3, 0, 0);
+                c.eq(17, f.count(dst, Material.STONE), "dst stone " + f.describe(dst));
+            }));
+        }
+
+        // Furnace family: source = result slot (2) only; sink = input slot (0) only.
+        // (FURNACE as source covered by furnaceResultIsSource above.)
+
+        for (Material mat : new Material[]{Material.BLAST_FURNACE, Material.SMOKER}) {
+            out.add(scenario("furnaceSourceResultOnly_" + mat.name().toLowerCase(), f -> {
+                Block[] p = straightWith(f, mat, Material.CHEST, Material.GLASS);
+                // Slot 1 holds a non-burnable stone marker: real fuel would be consumed
+                // by vanilla smelting during the settle ticks, muddying the assertion.
+                f.fill(p[0], 0, Fixture.stack(Material.COBBLESTONE, 30),
+                        1, Fixture.stack(Material.STONE, 4), 2, Fixture.stack(Material.IRON_INGOT, 5));
+                f.pulseAt(2);
+            }, (f, c) -> {
+                Block src = f.at(-1, 0, 0), dst = f.at(3, 0, 0);
+                c.eq(5, f.count(dst, Material.IRON_INGOT), "dst iron " + f.describe(dst));
+                c.eq(30, f.slotCount(src, 0, Material.COBBLESTONE), "input untouched " + f.describe(src));
+                c.eq(4, f.slotCount(src, 1, Material.STONE), "fuel slot marker untouched " + f.describe(src));
+                c.eq(0, f.slotCount(src, 2, Material.IRON_INGOT), "result drained " + f.describe(src));
+            }));
+        }
+
+        for (Material mat : new Material[]{Material.FURNACE, Material.BLAST_FURNACE, Material.SMOKER}) {
+            out.add(scenario("furnaceSinkInputOnly_" + mat.name().toLowerCase(), f -> {
+                Block[] p = straightWith(f, Material.CHEST, mat, Material.GLASS);
+                f.fill(p[0], 0, Fixture.stack(Material.STONE, 10));
+                // fuel (1) holds a stone marker (non-burnable, see source scenario);
+                // if the sink wrongly merged into slot 1 the marker would grow to 14.
+                f.fill(p[1], 1, Fixture.stack(Material.STONE, 4), 2, Fixture.stack(Material.IRON_INGOT, 3));
+                f.pulseAt(2);
+            }, (f, c) -> {
+                Block dst = f.at(3, 0, 0);
+                c.eq(10, f.slotCount(dst, 0, Material.STONE), "input slot stone " + f.describe(dst));
+                c.eq(4, f.slotCount(dst, 1, Material.STONE), "fuel slot marker untouched (no merge) " + f.describe(dst));
+                c.eq(3, f.slotCount(dst, 2, Material.IRON_INGOT), "result untouched " + f.describe(dst));
+                c.eq(0, f.slotCount(dst, 2, Material.STONE), "no stone in result slot " + f.describe(dst));
+            }));
+        }
+
+        out.add(scenario("furnaceSinkMergeThenLeftoverReturns", f -> {
+            Block[] p = straightWith(f, Material.CHEST, Material.FURNACE, Material.GLASS);
+            f.fill(p[0], 0, Fixture.stack(Material.STONE, 64));
+            f.fill(p[1], 0, Fixture.stack(Material.STONE, 60), 1, Fixture.stack(Material.STONE, 4));
+            f.pulseAt(2);
+        }, (f, c) -> {
+            Block src = f.at(-1, 0, 0), dst = f.at(3, 0, 0);
+            c.eq(64, f.slotCount(dst, 0, Material.STONE), "input merged to full " + f.describe(dst));
+            c.eq(4, f.slotCount(dst, 1, Material.STONE), "fuel slot marker untouched " + f.describe(dst));
+            c.eq(60, f.count(src, Material.STONE), "leftover 60 back in src " + f.describe(src));
+        }));
+
+        // Crafter: source = any slot; sink = enabled (unlocked) slots only.
+
+        out.add(scenario("crafterSourceAnySlot", f -> {
+            Block[] p = straightWith(f, Material.CRAFTER, Material.CHEST, Material.GLASS);
+            f.fill(p[0], 0, Fixture.stack(Material.STONE, 5), 4, Fixture.stack(Material.DIRT, 7));
+            f.pulseAt(2); // on-edge takes slot 0, off-edge takes slot 4
+        }, (f, c) -> {
+            Block src = f.at(-1, 0, 0), dst = f.at(3, 0, 0);
+            c.eq(5, f.count(dst, Material.STONE), "dst stone " + f.describe(dst));
+            c.eq(7, f.count(dst, Material.DIRT), "dst dirt " + f.describe(dst));
+            c.that(f.isEmpty(src), "crafter drained " + f.describe(src));
+        }));
+
+        out.add(scenario("crafterSinkRespectsDisabledSlots", f -> {
+            Block[] p = straightWith(f, Material.CHEST, Material.CRAFTER, Material.GLASS);
+            var cs = (Crafter) p[1].getState();
+            cs.setSlotDisabled(0, true);
+            cs.setSlotDisabled(1, true);
+            cs.update(true, false);
+            f.fill(p[0], 0, Fixture.stack(Material.STONE, 10));
+            f.fill(p[1], 8, Fixture.stack(Material.DIRT, 3));
+            f.pulseAt(2);
+        }, (f, c) -> {
+            Block dst = f.at(3, 0, 0);
+            c.eq(0, f.slotCount(dst, 0, Material.STONE), "disabled slot 0 stays empty " + f.describe(dst));
+            c.eq(0, f.slotCount(dst, 1, Material.STONE), "disabled slot 1 stays empty " + f.describe(dst));
+            c.eq(10, f.slotCount(dst, 2, Material.STONE), "first enabled slot receives " + f.describe(dst));
+            c.eq(3, f.slotCount(dst, 8, Material.DIRT), "slot 8 untouched " + f.describe(dst));
+        }));
+
+        // Jukebox: source = playing record only; sink = one record into empty jukebox only.
+
+        out.add(scenario("jukeboxSourcePlayingRecord", f -> {
+            Block[] p = straightWith(f, Material.JUKEBOX, Material.CHEST, Material.GLASS);
+            setJukeboxRecord(p[0], Material.MUSIC_DISC_CAT);
+            f.pulseAt(2);
+        }, (f, c) -> {
+            Block dst = f.at(3, 0, 0);
+            c.eq(1, f.count(dst, Material.MUSIC_DISC_CAT), "dst disc " + f.describe(dst));
+            c.that(jukeboxRecordType(f, -1) == Material.AIR,
+                    "jukebox ejected its record, still has " + jukeboxRecordType(f, -1));
+        }));
+
+        out.add(scenario("jukeboxSinkEmptyAcceptsRecord", f -> {
+            Block[] p = straightWith(f, Material.CHEST, Material.JUKEBOX, Material.GLASS);
+            f.fill(p[0], 0, Fixture.stack(Material.MUSIC_DISC_CAT, 1));
+            f.pulseAt(2);
+        }, (f, c) -> {
+            Block src = f.at(-1, 0, 0);
+            c.that(jukeboxRecordType(f, 3) == Material.MUSIC_DISC_CAT,
+                    "jukebox holds disc, has " + jukeboxRecordType(f, 3));
+            c.that(f.isEmpty(src), "src drained " + f.describe(src));
+        }));
+
+        out.add(scenario("jukeboxSinkOccupiedRejectsRecord", f -> {
+            Block[] p = straightWith(f, Material.CHEST, Material.JUKEBOX, Material.GLASS);
+            setJukeboxRecord(p[1], Material.MUSIC_DISC_13);
+            f.fill(p[0], 0, Fixture.stack(Material.MUSIC_DISC_CAT, 1));
+            f.pulseAt(2);
+        }, (f, c) -> {
+            Block src = f.at(-1, 0, 0);
+            c.that(jukeboxRecordType(f, 3) == Material.MUSIC_DISC_13,
+                    "jukebox keeps original disc, has " + jukeboxRecordType(f, 3));
+            c.eq(1, f.count(src, Material.MUSIC_DISC_CAT), "rejected disc back in src " + f.describe(src));
+        }));
+
+        out.add(scenario("jukeboxSinkNonRecordRejects", f -> {
+            Block[] p = straightWith(f, Material.CHEST, Material.JUKEBOX, Material.GLASS);
+            f.fill(p[0], 0, Fixture.stack(Material.STONE, 5));
+            f.pulseAt(2);
+        }, (f, c) -> {
+            Block src = f.at(-1, 0, 0);
+            c.that(jukeboxRecordType(f, 3) == Material.AIR,
+                    "jukebox stays empty, has " + jukeboxRecordType(f, 3));
+            c.eq(5, f.count(src, Material.STONE), "stone returned to src " + f.describe(src));
+        }));
+
+        // Dropper: never a source; mid-network sink ejects merged stacks as entities (§3.4).
+
+        out.add(scenario("dropperNeverSource", f -> {
+            Block[] p = straightWith(f, Material.DROPPER, Material.CHEST, Material.GLASS);
+            f.fill(p[0], 0, Fixture.stack(Material.STONE, 10));
+            f.pulseAt(2);
+        }, (f, c) -> {
+            Block src = f.at(-1, 0, 0), dst = f.at(3, 0, 0);
+            c.eq(10, f.count(src, Material.STONE), "dropper keeps its stone " + f.describe(src));
+            c.eq(0, f.count(dst, Material.STONE), "dst empty " + f.describe(dst));
+        }));
+
+        out.add(scenario("dropperMidNetworkEjects", f -> {
+            Block src = f.set(-1, 0, 0, Material.CHEST);
+            f.setFacing(0, 0, 0, Material.STICKY_PISTON, BlockFace.WEST);
+            f.set(1, 0, 0, Material.GLASS);
+            f.setFacing(2, 0, 0, Material.DROPPER, BlockFace.EAST);
+            f.leverBesideSource();
+            f.fill(src, 0, Fixture.stack(Material.STONE, 10));
+            f.pulseAt(2);
+        }, (f, c) -> {
+            Block dropper = f.at(2, 0, 0);
+            c.that(f.isEmpty(dropper), "dropper inventory ejected empty " + f.describe(dropper));
+            c.eq(0, f.count(f.at(-1, 0, 0), Material.STONE), "src drained " + f.describe(f.at(-1, 0, 0)));
+            int ejected = 0;
+            for (var e : f.world.getNearbyEntities(dropper.getLocation().add(0.5, 0.5, 0.5), 3, 2, 3)) {
+                if (e instanceof Item item && item.getItemStack().getType() == Material.STONE) {
+                    ejected += item.getItemStack().getAmount();
+                }
+            }
+            c.eq(10, ejected, "stone ejected as item entities near dropper");
         }));
 
         return out;

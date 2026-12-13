@@ -136,10 +136,11 @@ final class PortImpls {
         @Override public List<ItemStack> take(Block facing, PipeFilter filter, boolean oneStack) {
             if (!(facing.getState() instanceof Jukebox j)) return List.of();
             if (!j.isPlaying()) return List.of();
-            ItemStack record = j.getInventory().getRecord();
+            ItemStack record = j.getRecord();
             if (isAir(record)) return List.of();
             if (filter != null && !filter.passesStack(record)) return List.of();
-            j.getInventory().setRecord(null);
+            // State-level setters: the inventory view is a snapshot whose writes never reach the tile.
+            j.setRecord(null);
             j.stopPlaying();
             j.update(true);
             return List.of(record);
@@ -152,7 +153,7 @@ final class PortImpls {
                 if (isAir(stack)) continue;
                 // One record, only into an empty jukebox (§3.3).
                 if (!placed && !j.hasRecord() && stack.getType().isRecord()) {
-                    j.getInventory().setRecord(stack);
+                    j.setRecord(stack);
                     j.update(true);
                     placed = true;
                 } else {

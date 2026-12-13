@@ -147,6 +147,12 @@ final class Fixture {
         return total;
     }
 
+    /** Amount of `type` in one specific slot (furnace fuel/result, crafter locks, ...). */
+    int slotCount(Block block, int slot, Material type) {
+        ItemStack s = inventoryOf(block).getItem(slot);
+        return s != null && s.getType() == type ? s.getAmount() : 0;
+    }
+
     int total(Block block) {
         int total = 0;
         for (ItemStack s : inventoryOf(block).getContents()) {
