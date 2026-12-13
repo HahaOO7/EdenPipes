@@ -14,3 +14,20 @@ permissions:
   edenpipes.admin:
     description: Reload and migrate EdenPipes
     default: op
+    children:
+      edenpipes.inspect: true
+      edenpipes.render: true
+      edenpipes.render.path: true
+      edenpipes.stats: true
+  edenpipes.inspect:
+    description: Inspect and explain EdenPipes networks (/edenpipes inspect, explain)
+    default: true
+  edenpipes.render:
+    description: Render network outlines (/edenpipes render)
+    default: true
+  edenpipes.render.path:
+    description: Simulate item paths (/edenpipes render path)
+    default: true
+  edenpipes.stats:
+    description: View EdenPipes server statistics (/edenpipes stats)
+    default: op

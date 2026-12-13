@@ -49,6 +49,7 @@ public final class EdenCommand {
         var explainNode = targeted("explain", this::explain);
         var renderNode = renderTree();
         var statsNode = Commands.literal("stats")
+                .requires(src -> src.getSender().hasPermission("edenpipes.stats"))
                 .executes(ctx -> {
                     stats(ctx.getSource().getSender());
                     return Command.SINGLE_SUCCESS;
@@ -66,6 +67,14 @@ public final class EdenCommand {
                     return Command.SINGLE_SUCCESS;
                 });
         return Commands.literal("edenpipes")
+                .requires(src -> {
+                    var sender = src.getSender();
+                    return sender.hasPermission("edenpipes.inspect")
+                            || sender.hasPermission("edenpipes.render")
+                            || sender.hasPermission("edenpipes.render.path")
+                            || sender.hasPermission("edenpipes.stats")
+                            || sender.hasPermission("edenpipes.admin");
+                })
                 .executes(ctx -> {
                     ctx.getSource().getSender().sendMessage(part("Usage: /edenpipes <inspect|stats|explain|render path|reload|migrate> [item] [x y z]", NamedTextColor.YELLOW));
                     return Command.SINGLE_SUCCESS;
@@ -81,6 +90,7 @@ public final class EdenCommand {
 
     private LiteralArgumentBuilder<CommandSourceStack> targeted(String name, TargetAction action) {
         var builder = Commands.literal(name)
+                .requires(src -> src.getSender().hasPermission("edenpipes.inspect"))
                 .executes(ctx -> {
                     action.run(ctx.getSource().getSender(), null);
                     return Command.SINGLE_SUCCESS;
@@ -171,6 +181,8 @@ public final class EdenCommand {
     // item argument the held stack (type, amount and meta) is simulated.
         private LiteralArgumentBuilder<CommandSourceStack> renderTree() {
         var builder = Commands.literal("render")
+                .requires(src -> src.getSender().hasPermission("edenpipes.render")
+                        || src.getSender().hasPermission("edenpipes.render.path"))
                 .executes(ctx -> {
                     render(ctx.getSource().getSender(), null);
                     return Command.SINGLE_SUCCESS;
@@ -187,6 +199,7 @@ public final class EdenCommand {
                 })
                 .then(pathAtPos);
         builder.then(Commands.literal("path")
+                .requires(src -> src.getSender().hasPermission("edenpipes.render.path"))
                 .executes(ctx -> {
                     renderPath(ctx.getSource().getSender(), null, null);
                     return Command.SINGLE_SUCCESS;
@@ -198,6 +211,7 @@ public final class EdenCommand {
                     return Command.SINGLE_SUCCESS;
                 });
         posNode.then(Commands.literal("path")
+                .requires(src -> src.getSender().hasPermission("edenpipes.render.path"))
                 .executes(ctx -> {
                     renderPath(ctx.getSource().getSender(), blockAt(ctx), null);
                     return Command.SINGLE_SUCCESS;
@@ -320,6 +334,10 @@ public final class EdenCommand {
     }
 
     private void render(CommandSender sender, Block explicit) {
+        if (!sender.hasPermission("edenpipes.render")) {
+            sender.sendMessage(part("You do not have permission to render network outlines (edenpipes.render).", NamedTextColor.RED));
+            return;
+        }
         if (!(sender instanceof Player player)) {
             sender.sendMessage(part("Render outlines are shown to a player; run this in-game.", NamedTextColor.RED));
             return;
