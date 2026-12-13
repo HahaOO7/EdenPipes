@@ -11,9 +11,7 @@ public record EdenConfig(
         int maxItemsPerTick,
         double tickBudgetMs,
         int maxNetworkBlocks,
-        boolean craftbookPermissions,
-        boolean allowCoexist) {
-
+        boolean craftbookPermissions) {
     public static EdenConfig load(FileConfiguration c) {
         return new EdenConfig(
                 c.getBoolean("pipes.stack-per-move", true),
@@ -23,7 +21,6 @@ public record EdenConfig(
                 Math.max(1, c.getInt("limits.max-items-per-tick", 4096)),
                 c.getDouble("limits.tick-budget-ms", 5.0),
                 Math.max(16, c.getInt("limits.max-network-blocks", 4096)),
-                c.getBoolean("compat.craftbook-permissions", true),
-                c.getBoolean("compat.allow-coexist", false));
+                c.getBoolean("compat.craftbook-permissions", true));
     }
 }

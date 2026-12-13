@@ -9,5 +9,4 @@ limits:                   # performance caps, all configurable
   max-network-blocks: 4096
 compat:
   craftbook-permissions: true
-  allow-coexist: false    # true: run even while CraftBook's Pipes mechanic is active (unsupported)
 # Filter variables live in variables.yml, not here.

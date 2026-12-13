@@ -57,16 +57,12 @@ public final class EdenPipesPlugin extends JavaPlugin {
         getServer().getScheduler().runTaskTimer(this, engine::tick, 1L, 1L);
 
         boolean craftbookActive = CraftBookCompat.isPipesActive();
-        if (craftbookActive && !config.allowCoexist()) {
+        if (craftbookActive) {
             engine.setPassive(true);
             getLogger().severe("[EdenPipes] CraftBook's Pipes mechanic is active. EdenPipes is PASSIVE "
                     + "(handles no pulses) — two pipe engines must never act on the same piston. "
-                    + "Disable CraftBook's Pipes mechanic or set compat.allow-coexist: true (unsupported).");
+                    + "CraftBook coexistence with EdenPipes is prohibited.");
         } else {
-            if (craftbookActive) {
-                getLogger().warning("[EdenPipes] compat.allow-coexist is true while CraftBook's Pipes mechanic "
-                        + "is ACTIVE — both engines may act on the same piston. Unsupported, at your own risk.");
-            }
             getLogger().info("[EdenPipes] Enabled (" + itemTypes.size() + " item types indexed).");
         }
     }
@@ -102,6 +98,6 @@ public final class EdenPipesPlugin extends JavaPlugin {
         index.clear();
         engine.clear();
         boolean craftbookActive = CraftBookCompat.isPipesActive();
-        engine.setPassive(craftbookActive && !config.allowCoexist());
+        engine.setPassive(craftbookActive);
     }
 }

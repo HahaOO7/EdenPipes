@@ -179,8 +179,7 @@ may be installed and enabled — but only with its **Pipes mechanic disabled**.
 At startup EdenPipes checks whether CraftBook's Pipes mechanic is active
 (plugin present + mechanic enabled, via its config/API surface); while it
 is, EdenPipes stays passive (logs an error, handles no pulses) — two pipe
-engines must never act on the same piston. `compat.allow-coexist: true`
-overrides the check (unsupported, at the operator's own risk).
+engines must never act on the same piston. Coexistence is prohibited; there is no override.
 
 External inventory types (other plugins' machines) plug in via the
 `InventoryPort` SPI (§3.3), replacing CraftBook's event-only extensibility.
@@ -403,7 +402,6 @@ limits:                   # performance caps, all configurable
   max-network-blocks: 4096
 compat:
   craftbook-permissions: true
-  allow-coexist: false    # true: run even while CraftBook's Pipes mechanic is active (unsupported)
 # Filter variables live in variables.yml (§1.4.1), not here.
 ```
 
