@@ -1,21 +1,38 @@
 package at.haha007.edenpipes.transfer;
 
 import at.haha007.edenpipes.filter.PipeFilter;
+import io.papermc.paper.datacomponent.DataComponentType;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.registry.RegistryAccess;
+import io.papermc.paper.registry.RegistryKey;
+import io.papermc.paper.registry.TypedKey;
+import io.papermc.paper.registry.keys.DataComponentTypeKeys;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
+import org.bukkit.block.BlastFurnace;
 import org.bukkit.block.BrewingStand;
 import org.bukkit.block.Container;
 import org.bukkit.block.Crafter;
 import org.bukkit.block.Dropper;
 import org.bukkit.block.Furnace;
 import org.bukkit.block.Jukebox;
+import org.bukkit.block.Smoker;
 import org.bukkit.block.data.Directional;
+import org.bukkit.inventory.BlastingRecipe;
+import org.bukkit.inventory.CookingRecipe;
+import org.bukkit.inventory.FurnaceRecipe;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.Recipe;
+import org.bukkit.inventory.RecipeChoice;
+import org.bukkit.inventory.SmokingRecipe;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
 import java.util.function.IntPredicate;
@@ -27,6 +44,29 @@ final class PortImpls {
 
     static boolean isAir(ItemStack s) {
         return s == null || s.getType().isAir() || s.getAmount() <= 0;
+    }
+
+    // Fuel-ness by data component, exactly as vanilla checks it
+    // (AbstractFurnaceBlockEntity COOKING_FUEL, BrewingStandBlockEntity
+    // BREWING_FUEL) - covers datapack/custom items and component overrides
+    // that a hardcoded Material list would miss. Types resolved lazily from
+    // the data-component registry (not exposed as constants in this API).
+    private static DataComponentType cookingFuelType;
+    private static DataComponentType brewingFuelType;
+
+    static boolean isCookingFuel(ItemStack stack) {
+        if (cookingFuelType == null) cookingFuelType = resolveComponent(DataComponentTypeKeys.COOKING_FUEL);
+        return cookingFuelType != null && stack.hasData(cookingFuelType);
+    }
+
+    static boolean isBrewingFuel(ItemStack stack) {
+        if (brewingFuelType == null) brewingFuelType = resolveComponent(DataComponentTypeKeys.BREWING_FUEL);
+        return brewingFuelType != null && stack.hasData(brewingFuelType);
+    }
+
+    private static DataComponentType resolveComponent(TypedKey<DataComponentType> key) {
+        return RegistryAccess.registryAccess()
+                .getRegistry(RegistryKey.DATA_COMPONENT_TYPE).get(key);
     }
 
     /** Take whole matching slot stacks (live objects moved, not cloned), decrementing/clearing slots. */
@@ -104,6 +144,48 @@ final class PortImpls {
     }
 
     static class FurnacePort implements InventoryPort {
+        // Recipe-derived ingredient sets per subtype, built lazily on the main
+        // thread; datapack recipes added afterwards are not picked up.
+        // Fuel-ness is component-based (see isCookingFuel).
+        private static Set<Material> furnaceInputs;
+        private static Set<Material> blastInputs;
+        private static Set<Material> smokerInputs;
+
+        private static Set<Material> inputsFor(Furnace f) {
+            if (f instanceof BlastFurnace) {
+                if (blastInputs == null) blastInputs = collectInputs(BlastingRecipe.class);
+                return blastInputs;
+            }
+            if (f instanceof Smoker) {
+                if (smokerInputs == null) smokerInputs = collectInputs(SmokingRecipe.class);
+                return smokerInputs;
+            }
+            if (furnaceInputs == null) furnaceInputs = collectInputs(FurnaceRecipe.class);
+            return furnaceInputs;
+        }
+
+        private static Set<Material> collectInputs(Class<? extends CookingRecipe<?>> recipeClass) {
+            Set<Material> out = EnumSet.noneOf(Material.class);
+            Iterator<Recipe> it = Bukkit.recipeIterator();
+            while (it.hasNext()) {
+                Recipe recipe = it.next();
+                if (!recipeClass.isInstance(recipe)) continue;
+                var choice = ((CookingRecipe<?>) recipe).getInputChoice();
+                if (choice instanceof RecipeChoice.MaterialChoice mc) {
+                    out.addAll(mc.getChoices());
+                } else if (choice instanceof RecipeChoice.ExactChoice ec) {
+                    for (ItemStack s : ec.getChoices()) out.add(s.getType());
+                } else {
+                    // ItemTypeChoice/PredicateChoice: probe once at recipe load.
+                    for (Material m : Material.values()) {
+                        if (m.isAir() || m.isLegacy()) continue;
+                        if (choice.test(new ItemStack(m))) out.add(m);
+                    }
+                }
+            }
+            return out;
+        }
+
         @Override public boolean matches(Block block) {
             return block.getState() instanceof Furnace;
         }
@@ -114,8 +196,23 @@ final class PortImpls {
         }
         @Override public List<ItemStack> put(Block facing, List<ItemStack> stacks) {
             if (!(facing.getState() instanceof Furnace f)) return new ArrayList<>(stacks);
-            // Input slot only; fuel and result untouched.
-            return mergeInto(f.getInventory(), stacks, slot -> slot == 0);
+            // Correct items only, in their own slots: recipe ingredients to input
+            // (0), fuels to fuel (1); result (2) is never written. Ingredient
+            // wins over fuel for dual-use items (logs -> charcoal recipe).
+            var inputs = inputsFor(f);
+            var inv = f.getInventory();
+            List<ItemStack> leftovers = new ArrayList<>();
+            for (ItemStack stack : stacks) {
+                Material type = stack.getType();
+                if (inputs.contains(type)) {
+                    leftovers.addAll(mergeInto(inv, List.of(stack), slot -> slot == 0));
+                } else if (isCookingFuel(stack)) {
+                    leftovers.addAll(mergeInto(inv, List.of(stack), slot -> slot == 1));
+                } else {
+                    leftovers.add(stack);
+                }
+            }
+            return leftovers;
         }
     }
 
@@ -138,11 +235,16 @@ final class PortImpls {
         // Sink mirrors vanilla BrewingStandBlockEntity.canPlaceItem; source drains
         // bottle slots only (the furnace result-slot analog - ingredient/fuel are
         // inputs and are never drained mid-brew).
-        private static final Set<Material> BOTTLES = Set.of(
-                Material.GLASS_BOTTLE, Material.POTION, Material.SPLASH_POTION,
-                Material.LINGERING_POTION, Material.OMINOUS_BOTTLE);
+        // Bottle-slot inputs per vanilla PotionIngredient.isPotionInput:
+        // potion-contents component, or a plain glass bottle.
+        private static boolean isBottleInput(ItemStack stack) {
+            return stack.getType() == Material.GLASS_BOTTLE
+                    || stack.hasData(DataComponentTypes.POTION_CONTENTS);
+        }
         // Vanilla BREWING_REAGENTS property set, at Material granularity.
+        // BLAZE_POWDER included: fuel-first routing, reagent on overflow.
         private static final Set<Material> REAGENTS = Set.of(
+                Material.BLAZE_POWDER,
                 Material.NETHER_WART, Material.SUGAR, Material.SPIDER_EYE,
                 Material.FERMENTED_SPIDER_EYE, Material.REDSTONE, Material.GLOWSTONE_DUST,
                 Material.GUNPOWDER, Material.GHAST_TEAR, Material.MAGMA_CREAM,
@@ -166,11 +268,13 @@ final class PortImpls {
             for (ItemStack stack : stacks) {
                 List<ItemStack> rest;
                 Material type = stack.getType();
-                if (type == Material.BLAZE_POWDER) {
-                    // Fuel first; overflow may serve as the Strength reagent (slot 3).
+                if (isBrewingFuel(stack)) {
+                    // Fuel first; overflow may serve as a reagent (slot 3).
                     rest = mergeInto(inv, List.of(stack), slot -> slot == 4);
-                    if (!rest.isEmpty()) rest = mergeInto(inv, rest, slot -> slot == 3);
-                } else if (BOTTLES.contains(type)) {
+                    if (!rest.isEmpty() && REAGENTS.contains(type)) {
+                        rest = mergeInto(inv, rest, slot -> slot == 3);
+                    }
+                } else if (isBottleInput(stack)) {
                     rest = mergeInto(inv, List.of(stack), slot -> slot <= 2);
                 } else if (REAGENTS.contains(type)) {
                     rest = mergeInto(inv, List.of(stack), slot -> slot == 3);
@@ -205,8 +309,9 @@ final class PortImpls {
             boolean placed = false;
             for (ItemStack stack : stacks) {
                 if (isAir(stack)) continue;
-                // One record, only into an empty jukebox (§3.3).
-                if (!placed && !j.hasRecord() && stack.getType().isRecord()) {
+                // One record, only into an empty jukebox (§3.3). Playable-ness is
+                // the JUKEBOX_PLAYABLE component, as in vanilla canPlaceItem.
+                if (!placed && !j.hasRecord() && stack.hasData(DataComponentTypes.JUKEBOX_PLAYABLE)) {
                     j.setRecord(stack);
                     j.update(true);
                     placed = true;

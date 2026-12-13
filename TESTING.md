@@ -35,15 +35,22 @@ matrix (§3.3) covering every port type as source and sink:
 (copper-chest oxidation/waxed variants and coloured shulkers share the same
 block-state class and invalidation suffix rules, covered representatively),
 `furnaceSourceResultOnly_<blast_furnace|smoker>` + `furnaceResultIsSource`,
-`furnaceSinkInputOnly_<furnace|blast_furnace|smoker>` (fuel/result slots never
-written) + `furnaceSinkMergeThenLeftoverReturns`, `crafterSourceAnySlot`,
+`furnaceSinkInputOnly_<furnace|blast_furnace|smoker>` (recipe-valid ingredient
+per subtype → input slot only, result never written),
+`furnaceSinkFuelToFuelSlot_<...>` (coal → fuel slot only),
+`furnaceSinkRejectsWrongCategory_<...>` (dirt / raw beef in blast / raw iron
+in smoker rejected) + `furnaceSinkMergeThenLeftoverReturns`, `crafterSourceAnySlot`,
 `crafterSinkRespectsDisabledSlots`, `jukeboxSourcePlayingRecord` (a record in a jukebox is always playing —
 inserting one starts playback, so there is no silent-record state to test),
 `jukeboxSinkEmptyAcceptsRecord`,
 `jukeboxSinkOccupiedRejectsRecord`, `jukeboxSinkNonRecordRejects`,
+`jukeboxSinkAcceptsPlayableComponentOnStone` /
+`jukeboxSinkRejectsDiscWithoutPlayableComponent` (JUKEBOX_PLAYABLE component
+is the record check, not the material),
 `dropperNeverSource`, `dropperMidNetworkEjects`,
 `brewingSinkBlazePowderToFuelSlot` (overflow → ingredient slot),
-`brewingSinkBottlesMergeInSlot0`, `brewingSinkIngredientToSlot3`,
+`brewingSinkBottlesMergeInSlot0`, `brewingSinkIngredientToSlot3`, `brewingSinkAcceptsPotionContentsOnStone`
+(POTION_CONTENTS component is the bottle-input check),
 `brewingSinkRejectsNonBrewingItem`, `brewingSourceTakesBottlesOnly`.
 
 ### Writing a scenario

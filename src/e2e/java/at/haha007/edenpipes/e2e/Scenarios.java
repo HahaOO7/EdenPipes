@@ -1,12 +1,19 @@
 package at.haha007.edenpipes.e2e;
 
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datacomponent.item.JukeboxPlayable;
+import io.papermc.paper.datacomponent.item.PotionContents;
+import org.bukkit.Bukkit;
+import org.bukkit.JukeboxSong;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.Crafter;
 import org.bukkit.block.Jukebox;
 import org.bukkit.entity.Item;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.potion.PotionType;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -77,6 +84,26 @@ final class Scenarios {
     private static Material jukeboxRecordType(Fixture f, int dx) {
         var j = (Jukebox) f.at(dx, 0, 0).getState();
         return j.getRecord().getType(); // AIR when empty
+    }
+
+    /** Grants JUKEBOX_PLAYABLE to any stack (vanilla record check is component-based). */
+    private static ItemStack withPlayableComponent(ItemStack stack) {
+        var song = Bukkit.getRegistry(JukeboxSong.class).get(NamespacedKey.minecraft("cat"));
+        stack.setData(DataComponentTypes.JUKEBOX_PLAYABLE, JukeboxPlayable.jukeboxPlayable(song).build());
+        return stack;
+    }
+
+    /** Strips JUKEBOX_PLAYABLE. */
+    private static ItemStack withoutPlayableComponent(ItemStack stack) {
+        stack.unsetData(DataComponentTypes.JUKEBOX_PLAYABLE);
+        return stack;
+    }
+
+    /** Grants POTION_CONTENTS to any stack (vanilla bottle-input check is component-based). */
+    private static ItemStack withPotionContents(ItemStack stack) {
+        stack.setData(DataComponentTypes.POTION_CONTENTS,
+                PotionContents.potionContents().potion(PotionType.WATER).build());
+        return stack;
     }
 
     static List<Scenario> all() {
@@ -251,7 +278,8 @@ final class Scenarios {
             }));
         }
 
-        // Furnace family: source = result slot (2) only; sink = input slot (0) only.
+        // Furnace family: source = result slot (2) only; sink = recipe ingredients
+        // to input (0), fuels to fuel (1), result never written, wrong items rejected.
         // (FURNACE as source covered by furnaceResultIsSource above.)
 
         for (Material mat : new Material[]{Material.BLAST_FURNACE, Material.SMOKER}) {
@@ -272,19 +300,45 @@ final class Scenarios {
         }
 
         for (Material mat : new Material[]{Material.FURNACE, Material.BLAST_FURNACE, Material.SMOKER}) {
+            Material ingredient = mat == Material.BLAST_FURNACE ? Material.RAW_IRON
+                    : mat == Material.SMOKER ? Material.BEEF : Material.COBBLESTONE;
+            Material wrongCat = mat == Material.BLAST_FURNACE ? Material.BEEF
+                    : mat == Material.SMOKER ? Material.RAW_IRON : Material.DIRT;
+
             out.add(scenario("furnaceSinkInputOnly_" + mat.name().toLowerCase(), f -> {
                 Block[] p = straightWith(f, Material.CHEST, mat, Material.GLASS);
-                f.fill(p[0], 0, Fixture.stack(Material.STONE, 10));
+                f.fill(p[0], 0, Fixture.stack(ingredient, 10));
                 // fuel (1) holds a stone marker (non-burnable, see source scenario);
                 // if the sink wrongly merged into slot 1 the marker would grow to 14.
                 f.fill(p[1], 1, Fixture.stack(Material.STONE, 4), 2, Fixture.stack(Material.IRON_INGOT, 3));
                 f.pulseAt(2);
             }, (f, c) -> {
                 Block dst = f.at(3, 0, 0);
-                c.eq(10, f.slotCount(dst, 0, Material.STONE), "input slot stone " + f.describe(dst));
+                c.eq(10, f.slotCount(dst, 0, ingredient), "input slot " + ingredient + " " + f.describe(dst));
                 c.eq(4, f.slotCount(dst, 1, Material.STONE), "fuel slot marker untouched (no merge) " + f.describe(dst));
                 c.eq(3, f.slotCount(dst, 2, Material.IRON_INGOT), "result untouched " + f.describe(dst));
-                c.eq(0, f.slotCount(dst, 2, Material.STONE), "no stone in result slot " + f.describe(dst));
+                c.eq(0, f.slotCount(dst, 2, ingredient), "no ingredient in result slot " + f.describe(dst));
+            }));
+
+            out.add(scenario("furnaceSinkFuelToFuelSlot_" + mat.name().toLowerCase(), f -> {
+                Block[] p = straightWith(f, Material.CHEST, mat, Material.GLASS);
+                f.fill(p[0], 0, Fixture.stack(Material.COAL, 5));
+                f.pulseAt(2);
+            }, (f, c) -> {
+                Block dst = f.at(3, 0, 0);
+                c.eq(5, f.slotCount(dst, 1, Material.COAL), "coal in fuel slot " + f.describe(dst));
+                c.eq(0, f.slotCount(dst, 0, Material.COAL), "coal never in input slot " + f.describe(dst));
+                c.that(f.isEmpty(f.at(-1, 0, 0)), "src drained " + f.describe(f.at(-1, 0, 0)));
+            }));
+
+            out.add(scenario("furnaceSinkRejectsWrongCategory_" + mat.name().toLowerCase(), f -> {
+                Block[] p = straightWith(f, Material.CHEST, mat, Material.GLASS);
+                f.fill(p[0], 0, Fixture.stack(wrongCat, 5));
+                f.pulseAt(2);
+            }, (f, c) -> {
+                Block dst = f.at(3, 0, 0), src = f.at(-1, 0, 0);
+                c.that(f.isEmpty(dst), "dst empty, " + wrongCat + " accepted nowhere " + f.describe(dst));
+                c.eq(5, f.count(src, wrongCat), "wrong item returned to src " + f.describe(src));
             }));
         }
 
@@ -377,6 +431,27 @@ final class Scenarios {
             c.eq(5, f.count(src, Material.STONE), "stone returned to src " + f.describe(src));
         }));
 
+        out.add(scenario("jukeboxSinkAcceptsPlayableComponentOnStone", f -> {
+            Block[] p = straightWith(f, Material.CHEST, Material.JUKEBOX, Material.GLASS);
+            f.fill(p[0], 0, withPlayableComponent(Fixture.stack(Material.STONE, 1)));
+            f.pulseAt(2);
+        }, (f, c) -> {
+            c.that(jukeboxRecordType(f, 3) == Material.STONE,
+                    "jukebox holds component-stone, has " + jukeboxRecordType(f, 3));
+            c.that(f.isEmpty(f.at(-1, 0, 0)), "src drained " + f.describe(f.at(-1, 0, 0)));
+        }));
+
+        out.add(scenario("jukeboxSinkRejectsDiscWithoutPlayableComponent", f -> {
+            Block[] p = straightWith(f, Material.CHEST, Material.JUKEBOX, Material.GLASS);
+            f.fill(p[0], 0, withoutPlayableComponent(Fixture.stack(Material.MUSIC_DISC_CAT, 1)));
+            f.pulseAt(2);
+        }, (f, c) -> {
+            Block src = f.at(-1, 0, 0);
+            c.that(jukeboxRecordType(f, 3) == Material.AIR,
+                    "jukebox stays empty, has " + jukeboxRecordType(f, 3));
+            c.eq(1, f.count(src, Material.MUSIC_DISC_CAT), "stripped disc back in src " + f.describe(src));
+        }));
+
         // Dropper: never a source; mid-network sink ejects merged stacks as entities (§3.4).
 
         out.add(scenario("dropperNeverSource", f -> {
@@ -459,6 +534,16 @@ final class Scenarios {
             Block dst = f.at(3, 0, 0);
             c.eq(7, f.slotCount(dst, 3, Material.NETHER_WART), "ingredient slot " + f.describe(dst));
             c.eq(7, f.count(dst, Material.NETHER_WART), "wart only in slot3 " + f.describe(dst));
+        }));
+
+        out.add(scenario("brewingSinkAcceptsPotionContentsOnStone", f -> {
+            Block[] p = straightWith(f, Material.CHEST, Material.BREWING_STAND, Material.GLASS);
+            f.fill(p[0], 0, withPotionContents(Fixture.stack(Material.STONE, 1)));
+            f.pulseAt(2);
+        }, (f, c) -> {
+            Block dst = f.at(3, 0, 0);
+            c.eq(1, f.slotCount(dst, 0, Material.STONE), "stone w/ potion contents in bottle slot0 " + f.describe(dst));
+            c.eq(0, f.slotCount(dst, 3, Material.STONE), "not in ingredient slot " + f.describe(dst));
         }));
 
         out.add(scenario("brewingSinkRejectsNonBrewingItem", f -> {
