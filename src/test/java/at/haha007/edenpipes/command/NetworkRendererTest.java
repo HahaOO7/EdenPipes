@@ -45,4 +45,13 @@ class NetworkRendererTest {
         assertEquals(Color.fromRGB(0x808080).asRGB(),
                 rgb(TubeClassifier.TubeKind.OTHER, Network.SinkKind.NONE, false, false));
     }
+
+    @Test
+    void pathColours() {
+        // Destination wins over blocked; blocked wins over plain route.
+        assertEquals(Color.fromRGB(0xFF00FF).asRGB(), NetworkRenderer.pathColor(true, true).asRGB());
+        assertEquals(Color.fromRGB(0xFF00FF).asRGB(), NetworkRenderer.pathColor(true, false).asRGB());
+        assertEquals(Color.fromRGB(0xFF2222).asRGB(), NetworkRenderer.pathColor(false, true).asRGB());
+        assertEquals(Color.fromRGB(0xFFFF00).asRGB(), NetworkRenderer.pathColor(false, false).asRGB());
+    }
 }

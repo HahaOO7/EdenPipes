@@ -6,6 +6,8 @@ import at.haha007.edenpipes.index.BlockIndex;
 import at.haha007.edenpipes.index.PackedPos;
 import at.haha007.edenpipes.topology.TubeClassifier;
 import at.haha007.edenpipes.transfer.PulseEngine;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.block.Block;
 import org.bukkit.block.Container;
@@ -121,7 +123,7 @@ public final class PipeListeners implements Listener {
         if (lines.length >= 2 && "[pipe]".equalsIgnoreCase(lines[1].trim())
                 && !hasSignPermission(event.getPlayer(), config.get())) {
             event.setCancelled(true);
-            event.getPlayer().sendMessage("§cYou do not have permission to create a [Pipe] sign.");
+            event.getPlayer().sendMessage(Component.text("You do not have permission to create a [Pipe] sign.", NamedTextColor.RED));
         }
     }
 

@@ -31,6 +31,7 @@ import org.bukkit.inventory.RecipeChoice;
 import org.bukkit.inventory.SmokingRecipe;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.Iterator;
 import java.util.List;
@@ -199,7 +200,7 @@ final class PortImpls {
             // Correct items only, in their own slots: recipe ingredients to input
             // (0), fuels to fuel (1); result (2) is never written. Ingredient
             // wins over fuel for dual-use items (logs -> charcoal recipe).
-            var inputs = inputsFor(f);
+            var inputs = FurnacePort.inputsFor(f);
             var inv = f.getInventory();
             List<ItemStack> leftovers = new ArrayList<>();
             for (ItemStack stack : stacks) {
@@ -349,5 +350,116 @@ final class PortImpls {
             if (state instanceof Container c) c.update(true);
             return leftovers;
         }
+    }
+
+    // --- Dry-run capacity (render path simulation; never mutates live inventories) ---
+
+    /** Virtual inventory snapshot: cloned slot contents used to predict put() acceptance. */
+    static final class VirtualInventory {
+        final List<ItemStack> slots = new ArrayList<>();
+        boolean jukeboxOccupied;
+    }
+
+    static VirtualInventory snapshotVirtual(Block dest) {
+        var state = dest.getState();
+        VirtualInventory vinv = new VirtualInventory();
+        if (state instanceof Jukebox j) {
+            vinv.jukeboxOccupied = j.hasRecord();
+            return vinv;
+        }
+        if (!(state instanceof Container c)) return null;
+        Inventory inv = c.getInventory();
+        for (int i = 0; i < inv.getSize(); i++) {
+            var cur = inv.getItem(i);
+            vinv.slots.add(isAir(cur) ? null : cur.clone());
+        }
+        return vinv;
+    }
+
+    /** Virtual mergeInto: mutates only the snapshot; returns the accepted amount of probe. */
+    static int mergeVirtual(VirtualInventory vinv, ItemStack probe, IntPredicate slotAllowed) {
+        int remaining = probe.getAmount();
+        int size = vinv.slots.size();
+        for (int slot = 0; slot < size && remaining > 0; slot++) {
+            if (!slotAllowed.test(slot)) continue;
+            var cur = vinv.slots.get(slot);
+            if (cur == null || !cur.isSimilar(probe)) continue;
+            int room = cur.getMaxStackSize() - cur.getAmount();
+            if (room <= 0) continue;
+            int move = Math.min(room, remaining);
+            cur.setAmount(cur.getAmount() + move);
+            remaining -= move;
+        }
+        if (remaining > 0) {
+            for (int slot = 0; slot < size; slot++) {
+                if (!slotAllowed.test(slot)) continue;
+                if (vinv.slots.get(slot) == null) {
+                    ItemStack placed = probe.clone();
+                    placed.setAmount(remaining);
+                    vinv.slots.set(slot, placed);
+                    remaining = 0;
+                    break;
+                }
+            }
+        }
+        return probe.getAmount() - remaining;
+    }
+
+    /**
+     * Predicted acceptance of probe (its amount is the wanted amount) by port at
+     * dest, applying the prediction to the virtual snapshot so sequential offers
+     * to the same destination accumulate.
+     *
+     * @return accepted amount, or -1 when port is not a built-in (capacity unknown)
+     */
+    static int dryAccept(InventoryPort port, Block dest, ItemStack probe, VirtualInventory vinv) {
+        if (vinv == null) return -1;
+        if (port instanceof JukeboxPort) {
+            if (vinv.jukeboxOccupied || !probe.hasData(DataComponentTypes.JUKEBOX_PLAYABLE)) return 0;
+            vinv.jukeboxOccupied = true;
+            return probe.getAmount();
+        }
+        if (port instanceof FurnacePort) {
+            if (!(dest.getState() instanceof Furnace f)) return 0;
+            if (FurnacePort.inputsFor(f).contains(probe.getType())) return mergeVirtual(vinv, probe, slot -> slot == 0);
+            if (isCookingFuel(probe)) return mergeVirtual(vinv, probe, slot -> slot == 1);
+            return 0;
+        }
+        if (port instanceof CrafterPort) {
+            if (!(dest.getState() instanceof Crafter c)) return 0;
+            return mergeVirtual(vinv, probe, slot -> !c.isSlotDisabled(slot));
+        }
+        if (port instanceof BrewingStandPort) {
+            int accepted = 0, remaining = probe.getAmount();
+            if (isBrewingFuel(probe)) {
+                int a = mergeVirtual(vinv, withAmount(probe, remaining), slot -> slot == 4);
+                accepted += a;
+                remaining -= a;
+                if (remaining > 0 && BrewingStandPort.REAGENTS.contains(probe.getType())) {
+                    accepted += mergeVirtual(vinv, withAmount(probe, remaining), slot -> slot == 3);
+                }
+            } else if (BrewingStandPort.isBottleInput(probe)) {
+                accepted = mergeVirtual(vinv, probe, slot -> slot <= 2);
+            } else if (BrewingStandPort.REAGENTS.contains(probe.getType())) {
+                accepted = mergeVirtual(vinv, probe, slot -> slot == 3);
+            }
+            return accepted;
+        }
+        if (port instanceof DropperPort) {
+            int accepted = mergeVirtual(vinv, probe, _ -> true);
+            Collections.fill(vinv.slots, null); // contents would eject
+            return accepted;
+        }
+        if (port instanceof Generic) {
+            return mergeVirtual(vinv, probe, _ -> true);
+        }
+        return -1;
+    }
+
+    private static ItemStack withAmount(ItemStack probe, int amount) {
+        if (probe.getAmount() == amount) return probe;
+        ItemStack copy = probe.clone();
+        copy.setAmount(amount);
+        return copy;
     }
 }

@@ -419,10 +419,10 @@ at.haha007.edenpipes
   transfer/              PulseEngine, PulseQueue, InventoryPort + port impls
   listener/              RedstoneListener, SignListener, ChunkListener
   api/event/             PipeSuck/Filter/Put/Finish/Request events
-  command/               /edenpipes inspect | stats | explain | reload | migrate
+  command/               /edenpipes inspect | stats | explain | render [path] | reload | migrate
 ```
 
-`explain` prints the resolved network, filters and last pulse outcome for a piston — the migration debug tool.
+`explain` prints the resolved network, filters and last pulse outcome for a piston — the migration debug tool. `render path [item]` dry-runs one hypothetical stack from a source (held item when omitted): it replays the engine's BFS/gate order against current inventory snapshots without mutating anything, prints deliveries and rejections, and animates the route (yellow) to the predicted destination (magenta; red = blocked).
 
 ## 7. Threading, persistence, lifecycle
 

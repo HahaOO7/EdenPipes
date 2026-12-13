@@ -47,6 +47,7 @@ public final class PulseEngine {
     private final NetworkBuilder builder;
     private final SignCache signCache;
     private final PortRegistry ports;
+    private final RouteTracer tracer;
     private final Supplier<EdenConfig> config;
 
     private final LinkedHashSet<SourceRef> queue = new LinkedHashSet<>();
@@ -83,6 +84,7 @@ public final class PulseEngine {
         this.signCache = signCache;
         this.ports = ports;
         this.config = config;
+        this.tracer = new RouteTracer(ports);
     }
 
     public void setPassive(boolean passive) {
@@ -447,6 +449,14 @@ public final class PulseEngine {
         var result = builder.build(world, packedPos, deadline, true, true);
         if (result.network() != null && !result.tooLarge()) index.put(world, result.network());
         return result.network();
+    }
+
+    /** Dry-run one hypothetical stack from a source for /edenpipes render path; never mutates inventories. */
+    public RouteTracer.TracedRoute traceRoute(World world, Network network, long sourcePacked, ItemStack probe) {
+        int idx = network.indexOf(sourcePacked);
+        if (idx < 0) return null;
+        boolean requireSignBlocked = config.get().requireSign() && network.filter(idx) == null;
+        return tracer.trace(world, network, idx, probe, requireSignBlocked);
     }
 
     public void onInvalidateChunk(UUID worldId, int chunkX, int chunkZ) {
