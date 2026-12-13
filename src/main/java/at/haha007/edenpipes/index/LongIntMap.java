@@ -46,8 +46,10 @@ public final class LongIntMap {
     public int size() { return size; }
 
     private int slot(long key) {
-        long h = key * 0x9E3779B97F4A7C15L;
-        h ^= h >>> 32;
+        long h = key + 0x9E3779B97F4A7C15L;
+        h = (h ^ (h >>> 30)) * 0xBF58476D1CE4E5B9L;
+        h = (h ^ (h >>> 27)) * 0x94D049BB133111EBL;
+        h ^= h >>> 31;
         return (int) h & mask;
     }
 

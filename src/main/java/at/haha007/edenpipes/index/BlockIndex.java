@@ -36,6 +36,17 @@ public final class BlockIndex {
     public void put(World world, Network network) {
         WorldIndex wi = world(world);
         wi.networks.add(network);
+        // Evict any prior network sharing a position with the new one so
+        // wi.networks / byChunk do not retain stale references (review fix #5).
+        {
+            for (Object o : wi.networks.toArray()) {
+                Network oldNet = (Network) o;
+                if (oldNet == network) continue;
+                for (long p : networkPositions(oldNet)) {
+                    if (network.indexOf(p) >= 0) { evict(wi, oldNet); break; }
+                }
+            }
+        }
         for (long pos : networkPositions(network)) {
             wi.byPos.put(pos, network);
         }

@@ -61,6 +61,7 @@ public final class PulseEngine {
     private int pulsesThisTick;
     private int itemsThisTick;
     private long tickDeadlineNanos;
+    private long budgetTick = -1;
 
     // counters (stats / explain)
     private long pulsesExecuted;
@@ -101,12 +102,19 @@ public final class PulseEngine {
     public long buildsAborted() { return buildsAborted; }
     public long fallbackPulses() { return fallbackPulses; }
 
+    private void resetBudgetIfNewTick() {
+        long ct = org.bukkit.Bukkit.getCurrentTick();
+        if (ct != budgetTick) {
+            budgetTick = ct;
+            pulsesThisTick = 0;
+            itemsThisTick = 0;
+            tickDeadlineNanos = System.nanoTime() + (long) (config.get().tickBudgetMs() * 1_000_000L);
+        }
+    }
+
     /** Called once per tick by the scheduler task: reset budgets, drain the queue. */
     public void tick() {
-        EdenConfig cfg = config.get();
-        pulsesThisTick = 0;
-        itemsThisTick = 0;
-        tickDeadlineNanos = System.nanoTime() + (long) (cfg.tickBudgetMs() * 1_000_000L);
+        resetBudgetIfNewTick();
         if (passive) { queue.clear(); return; }
         while (!queue.isEmpty()) {
             if (!budgetRemains()) break;
@@ -121,11 +129,8 @@ public final class PulseEngine {
     public void onRedstone(World world, long packedPos) {
         if (passive) return;
         SourceRef ref = new SourceRef(world.getUID(), packedPos);
+        resetBudgetIfNewTick();
         if (budgetRemains()) {
-            // Fresh inline pulse: set a per-tick deadline if tick() has not run yet this tick.
-            if (tickDeadlineNanos == 0) {
-                tickDeadlineNanos = System.nanoTime() + (long) (config.get().tickBudgetMs() * 1_000_000L);
-            }
             execute(ref);
         } else {
             if (queue.add(ref)) pulsesQueued++;
@@ -163,16 +168,23 @@ public final class PulseEngine {
         // --- resolve network BEFORE touching inventories (§3.2) ---
         Network network = index.get(world, packed);
         boolean fallback = network != null && network.tooLarge();
+        boolean fallbackBuilt = false;
         if (network == null) {
             var result = builder.build(world, packed, tickDeadlineNanos, true, false);
             if (result.aborted()) {
                 buildsAborted++;
                 int aborts = buildAborts.merge(ref, 1, Integer::sum);
-                if (aborts >= 2) {
-                    fallback = true;
-                    network = builder.build(world, packed, 0L, false, true).network();
+            if (aborts >= 2) {
+                fallback = true;
+                // Single fallback build; use it for delivery, cache only if not too large.
+                Network fallbackNetwork = builder.build(world, packed, 0L, false, true).network();
+                if (fallbackNetwork != null) {
+                    network = fallbackNetwork;
+                    if (!fallbackNetwork.tooLarge()) index.put(world, network);
                     fallbackPulses++;
-                } else {
+                    fallbackBuilt = true;
+                }
+            } else {
                     queue.add(ref);
                     lastOutcomes.put(ref, new Outcome(0, 0, 0, 0, "build aborted (budget), re-queued"));
                     return;
@@ -190,10 +202,13 @@ public final class PulseEngine {
                 if (result.tooLarge()) fallback = true;
             }
         }
-        if (fallback && (network == null || network.tooLarge())) {
-            network = builder.build(world, packed, 0L, false, true).network();
-            fallbackPulses++;
-            if (network == null) return;
+        if (fallback && !fallbackBuilt && (network == null || network.tooLarge())) {
+            Network fallbackNetwork = builder.build(world, packed, 0L, false, true).network();
+            if (fallbackNetwork != null) {
+                network = fallbackNetwork;
+                if (!fallbackNetwork.tooLarge()) index.put(world, network);
+                fallbackPulses++;
+            }
         }
 
         // --- request injection seam ---

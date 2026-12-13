@@ -61,6 +61,7 @@ public final class SignCache {
         for (String warning : result.warnings()) {
             String key = piston.getWorld().getUID() + ":" + pistonPos + ":" + warning;
             if (warned.add(key)) {
+                if (warned.size() > 512) pruneWarned();
                 log.warning("[EdenPipes] Sign at " + piston.getX() + "," + piston.getY() + "," + piston.getZ()
                         + " (" + piston.getWorld().getName() + "): " + warning);
             }
@@ -114,6 +115,12 @@ public final class SignCache {
         if (worldCache != null) {
             worldCache.keySet().removeIf(p -> (PackedPos.x(p) >> 4) == chunkX && (PackedPos.z(p) >> 4) == chunkZ);
         }
+    }
+
+    private void pruneWarned() {
+        var it = warned.iterator();
+        int remove = warned.size() / 2;
+        while (remove-- > 0 && it.hasNext()) { it.next(); it.remove(); }
     }
 
     public void clear() {
