@@ -31,7 +31,7 @@ Current scenarios: `straightTube`, `includeFilterSkipsDirt`, `excludeFilter`,
 `mismatchedStainedGlassBlocks`, `paneIntersectionPasses`, `gatePistonFilter`,
 `furnaceResultIsSource`, `branchSecondSinkWhenFirstFull`, plus a container
 matrix (§3.3) covering every port type as source and sink:
-`genericSource/Sink_<trapped_chest|barrel|hopper|shulker_box|dispenser|brewing_stand|copper_chest>`
+`genericSource/Sink_<trapped_chest|barrel|hopper|shulker_box|dispenser|copper_chest>`,
 (copper-chest oxidation/waxed variants and coloured shulkers share the same
 block-state class and invalidation suffix rules, covered representatively),
 `furnaceSourceResultOnly_<blast_furnace|smoker>` + `furnaceResultIsSource`,
@@ -41,7 +41,10 @@ written) + `furnaceSinkMergeThenLeftoverReturns`, `crafterSourceAnySlot`,
 inserting one starts playback, so there is no silent-record state to test),
 `jukeboxSinkEmptyAcceptsRecord`,
 `jukeboxSinkOccupiedRejectsRecord`, `jukeboxSinkNonRecordRejects`,
-`dropperNeverSource`, `dropperMidNetworkEjects`.
+`dropperNeverSource`, `dropperMidNetworkEjects`,
+`brewingSinkBlazePowderToFuelSlot` (overflow → ingredient slot),
+`brewingSinkBottlesMergeInSlot0`, `brewingSinkIngredientToSlot3`,
+`brewingSinkRejectsNonBrewingItem`, `brewingSourceTakesBottlesOnly`.
 
 ### Writing a scenario
 

@@ -2,8 +2,10 @@ package at.haha007.edenpipes.transfer;
 
 import at.haha007.edenpipes.filter.PipeFilter;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
+import org.bukkit.block.BrewingStand;
 import org.bukkit.block.Container;
 import org.bukkit.block.Crafter;
 import org.bukkit.block.Dropper;
@@ -15,6 +17,7 @@ import org.bukkit.inventory.ItemStack;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.function.IntPredicate;
 
 /** Built-in ports (§3.3 table). One kind per class; selection order lives in PortRegistry. */
@@ -87,7 +90,8 @@ final class PortImpls {
             return block.getState() instanceof Container
                     && !(block.getState() instanceof Furnace)
                     && !(block.getState() instanceof Crafter)
-                    && !(block.getState() instanceof Dropper);
+                    && !(block.getState() instanceof Dropper)
+                    && !(block.getState() instanceof BrewingStand);
         }
         @Override public List<ItemStack> take(Block facing, PipeFilter filter, boolean oneStack) {
             if (!(facing.getState() instanceof Container c)) return List.of();
@@ -126,6 +130,56 @@ final class PortImpls {
         @Override public List<ItemStack> put(Block facing, List<ItemStack> stacks) {
             if (!(facing.getState() instanceof Crafter c)) return new ArrayList<>(stacks);
             return mergeInto(c.getInventory(), stacks, slot -> !c.isSlotDisabled(slot));
+        }
+    }
+
+    static class BrewingStandPort implements InventoryPort {
+        // Slot indices (NMS/Bukkit): bottles 0-2, ingredient 3, fuel 4.
+        // Sink mirrors vanilla BrewingStandBlockEntity.canPlaceItem; source drains
+        // bottle slots only (the furnace result-slot analog - ingredient/fuel are
+        // inputs and are never drained mid-brew).
+        private static final Set<Material> BOTTLES = Set.of(
+                Material.GLASS_BOTTLE, Material.POTION, Material.SPLASH_POTION,
+                Material.LINGERING_POTION, Material.OMINOUS_BOTTLE);
+        // Vanilla BREWING_REAGENTS property set, at Material granularity.
+        private static final Set<Material> REAGENTS = Set.of(
+                Material.NETHER_WART, Material.SUGAR, Material.SPIDER_EYE,
+                Material.FERMENTED_SPIDER_EYE, Material.REDSTONE, Material.GLOWSTONE_DUST,
+                Material.GUNPOWDER, Material.GHAST_TEAR, Material.MAGMA_CREAM,
+                Material.RABBIT_FOOT, Material.GLISTERING_MELON_SLICE, Material.GOLDEN_CARROT,
+                Material.PUFFERFISH, Material.PHANTOM_MEMBRANE, Material.TURTLE_SCUTE,
+                Material.DRAGON_BREATH);
+
+        @Override public boolean matches(Block block) {
+            return block.getState() instanceof BrewingStand;
+        }
+
+        @Override public List<ItemStack> take(Block facing, PipeFilter filter, boolean oneStack) {
+            if (!(facing.getState() instanceof BrewingStand b)) return List.of();
+            return takeSlots(b.getInventory(), new int[]{0, 1, 2}, filter, oneStack);
+        }
+
+        @Override public List<ItemStack> put(Block facing, List<ItemStack> stacks) {
+            if (!(facing.getState() instanceof BrewingStand b)) return new ArrayList<>(stacks);
+            var inv = b.getInventory();
+            List<ItemStack> leftovers = new ArrayList<>();
+            for (ItemStack stack : stacks) {
+                List<ItemStack> rest;
+                Material type = stack.getType();
+                if (type == Material.BLAZE_POWDER) {
+                    // Fuel first; overflow may serve as the Strength reagent (slot 3).
+                    rest = mergeInto(inv, List.of(stack), slot -> slot == 4);
+                    if (!rest.isEmpty()) rest = mergeInto(inv, rest, slot -> slot == 3);
+                } else if (BOTTLES.contains(type)) {
+                    rest = mergeInto(inv, List.of(stack), slot -> slot <= 2);
+                } else if (REAGENTS.contains(type)) {
+                    rest = mergeInto(inv, List.of(stack), slot -> slot == 3);
+                } else {
+                    rest = List.of(stack);
+                }
+                leftovers.addAll(rest);
+            }
+            return leftovers;
         }
     }
 

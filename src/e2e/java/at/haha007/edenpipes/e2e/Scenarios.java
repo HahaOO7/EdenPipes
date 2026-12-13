@@ -231,7 +231,7 @@ final class Scenarios {
         // Generic port: all slots both ways. (CHEST covered by straightTube et al.)
 
         for (Material mat : new Material[]{Material.TRAPPED_CHEST, Material.BARREL, Material.HOPPER,
-                Material.SHULKER_BOX, Material.DISPENSER, Material.BREWING_STAND, Material.COPPER_CHEST}) {
+                Material.SHULKER_BOX, Material.DISPENSER, Material.COPPER_CHEST}) {
             out.add(scenario("genericSource_" + mat.name().toLowerCase(), f -> {
                 Block[] p = straightWith(f, mat, Material.CHEST, Material.GLASS);
                 f.fill(p[0], 0, Fixture.stack(Material.STONE, 17));
@@ -408,6 +408,82 @@ final class Scenarios {
                 }
             }
             c.eq(10, ejected, "stone ejected as item entities near dropper");
+        }));
+
+        // ---- Brewing stand (§3.3 slot rules, mirrors vanilla canPlaceItem) ----
+        // Slots: bottles 0-2, ingredient 3, fuel 4.
+
+        out.add(scenario("brewingSinkBlazePowderToFuelSlot", f -> {
+            Block[] p = straightWith(f, Material.CHEST, Material.BREWING_STAND, Material.GLASS);
+            f.fill(p[0], 0, Fixture.stack(Material.BLAZE_POWDER, 10));
+            f.pulseAt(2);
+        }, (f, c) -> {
+            Block dst = f.at(3, 0, 0);
+            // Vanilla converts 1 powder into a fuel charge (20 brews) on tick.
+            c.eq(9, f.slotCount(dst, 4, Material.BLAZE_POWDER), "fuel slot (10 - 1 charged) " + f.describe(dst));
+            c.eq(0, f.slotCount(dst, 0, Material.BLAZE_POWDER), "bottle slot empty " + f.describe(dst));
+            c.eq(0, f.slotCount(dst, 3, Material.BLAZE_POWDER), "ingredient slot empty " + f.describe(dst));
+            c.that(f.isEmpty(f.at(-1, 0, 0)), "src drained " + f.describe(f.at(-1, 0, 0)));
+        }));
+
+        out.add(scenario("brewingSinkBlazePowderOverflowToIngredient", f -> {
+            Block[] p = straightWith(f, Material.CHEST, Material.BREWING_STAND, Material.GLASS);
+            f.fill(p[1], 4, Fixture.stack(Material.BLAZE_POWDER, 60));
+            f.fill(p[0], 0, Fixture.stack(Material.BLAZE_POWDER, 10));
+            f.pulseAt(2);
+        }, (f, c) -> {
+            Block dst = f.at(3, 0, 0);
+            c.eq(64, f.slotCount(dst, 4, Material.BLAZE_POWDER), "fuel topped to full " + f.describe(dst));
+            // 70 placed - 1 powder vanilla charged into its fuel pool = 69.
+            c.eq(5, f.slotCount(dst, 3, Material.BLAZE_POWDER), "overflow as Strength reagent " + f.describe(dst));
+            c.eq(0, f.slotCount(dst, 0, Material.BLAZE_POWDER), "never in bottle slots " + f.describe(dst));
+        }));
+
+        out.add(scenario("brewingSinkBottlesMergeInSlot0", f -> {
+            Block[] p = straightWith(f, Material.CHEST, Material.BREWING_STAND, Material.GLASS);
+            f.fill(p[1], 0, Fixture.stack(Material.GLASS_BOTTLE, 2));
+            f.fill(p[0], 0, Fixture.stack(Material.GLASS_BOTTLE, 5));
+            f.pulseAt(2);
+        }, (f, c) -> {
+            Block dst = f.at(3, 0, 0);
+            c.eq(7, f.slotCount(dst, 0, Material.GLASS_BOTTLE), "bottles merged slot0 " + f.describe(dst));
+            c.eq(0, f.slotCount(dst, 3, Material.GLASS_BOTTLE), "ingredient slot empty " + f.describe(dst));
+            c.eq(0, f.slotCount(dst, 4, Material.GLASS_BOTTLE), "fuel slot empty " + f.describe(dst));
+        }));
+
+        out.add(scenario("brewingSinkIngredientToSlot3", f -> {
+            Block[] p = straightWith(f, Material.CHEST, Material.BREWING_STAND, Material.GLASS);
+            f.fill(p[0], 0, Fixture.stack(Material.NETHER_WART, 7));
+            f.pulseAt(2);
+        }, (f, c) -> {
+            Block dst = f.at(3, 0, 0);
+            c.eq(7, f.slotCount(dst, 3, Material.NETHER_WART), "ingredient slot " + f.describe(dst));
+            c.eq(7, f.count(dst, Material.NETHER_WART), "wart only in slot3 " + f.describe(dst));
+        }));
+
+        out.add(scenario("brewingSinkRejectsNonBrewingItem", f -> {
+            Block[] p = straightWith(f, Material.CHEST, Material.BREWING_STAND, Material.GLASS);
+            f.fill(p[0], 0, Fixture.stack(Material.STONE, 5));
+            f.pulseAt(2);
+        }, (f, c) -> {
+            Block dst = f.at(3, 0, 0), src = f.at(-1, 0, 0);
+            c.that(f.isEmpty(dst), "dst empty, stone accepted nowhere " + f.describe(dst));
+            c.eq(5, f.count(src, Material.STONE), "stone returned to src " + f.describe(src));
+        }));
+
+        out.add(scenario("brewingSourceTakesBottlesOnly", f -> {
+            Block[] p = straightWith(f, Material.BREWING_STAND, Material.CHEST, Material.GLASS);
+            // Glass bottles, not potions: POTION max-stacks at 1 and would clamp.
+            f.fill(p[0], 0, Fixture.stack(Material.GLASS_BOTTLE, 3),
+                    3, Fixture.stack(Material.NETHER_WART, 7), 4, Fixture.stack(Material.BLAZE_POWDER, 4));
+            f.pulseAt(2);
+        }, (f, c) -> {
+            Block src = f.at(-1, 0, 0), dst = f.at(3, 0, 0);
+            c.eq(3, f.count(dst, Material.GLASS_BOTTLE), "dst bottles " + f.describe(dst));
+            c.eq(0, f.slotCount(src, 0, Material.GLASS_BOTTLE), "bottle slot drained " + f.describe(src));
+            c.eq(7, f.slotCount(src, 3, Material.NETHER_WART), "ingredient untouched " + f.describe(src));
+            // 4 placed - 1 charged by vanilla into its fuel pool.
+            c.eq(3, f.slotCount(src, 4, Material.BLAZE_POWDER), "fuel untouched by pipes " + f.describe(src));
         }));
 
         return out;

@@ -14,6 +14,7 @@ public final class PortRegistry {
             new PortImpls.CrafterPort(),
             new PortImpls.JukeboxPort(),
             new PortImpls.DropperPort(),
+            new PortImpls.BrewingStandPort(),
             new PortImpls.Generic());
 
     /** External plugins register a port for their blocks (§1.6). */
