@@ -34,7 +34,10 @@ public final class Network {
         this.indexByPos = indexByPos;
         boolean gates = false;
         for (int i = 0; i < kinds.length; i++) {
-            if (kinds[i] == TubeClassifier.TubeKind.PISTON && sinks[i] == SinkKind.NONE) {
+            // Conditional traversal: gate pistons, plus filtered sink pistons — a stack
+            // rejected by a sink's filter must not travel beyond that sink node (§1.3.5).
+            if (kinds[i] == TubeClassifier.TubeKind.PISTON
+                    && (sinks[i] == SinkKind.NONE || pistonFilters[i] != null)) {
                 gates = true;
                 break;
             }

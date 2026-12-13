@@ -21,6 +21,18 @@ class TubeClassifierTest {
     }
 
     @Test
+    void signsAreNotPipeBlocks() {
+        assertEquals(TubeClassifier.TubeKind.SIGN, TubeClassifier.kindOf(Material.OAK_WALL_SIGN));
+        assertFalse(TubeClassifier.isPipeBlock(Material.OAK_SIGN));
+        assertFalse(TubeClassifier.isPipeBlock(Material.OAK_WALL_SIGN));
+        assertFalse(TubeClassifier.isPipeBlock(Material.OAK_HANGING_SIGN));
+        assertFalse(TubeClassifier.isPipeBlock(Material.OAK_WALL_HANGING_SIGN));
+        assertTrue(TubeClassifier.isInvalidationRelevant(Material.OAK_WALL_SIGN),
+                "sign changes must still invalidate piston filters");
+        assertTrue(TubeClassifier.isPipeBlock(Material.GLASS));
+    }
+
+    @Test
     void glassStepRule() {
         assertTrue(TubeClassifier.glassStepBlocked(Material.RED_STAINED_GLASS, Material.BLUE_STAINED_GLASS));
         assertFalse(TubeClassifier.glassStepBlocked(Material.RED_STAINED_GLASS, Material.RED_STAINED_GLASS));

@@ -22,7 +22,7 @@ sign filters use modern item ids (§1.4). No block/item conversion, no migration
 | Tube | `GLASS`; `*_STAINED_GLASS` — colour rule §1.1.1 |
 | Intersection | `GLASS_PANE` / `*_STAINED_GLASS_PANE`: continue to block beyond the pane, same direction — colour rule §1.1.1 |
 | Piston node | plain `PISTON` only (not sticky). Dual role (§1.3.5): sink when facing an inventory-like destination, otherwise pass-through/filter gate. Two adjacent pistons therefore transfer items like glass |
-| Mid-network | `DROPPER` acts as sink + ejection (§3.4); wall signs are valid pass-through blocks |
+| Mid-network | `DROPPER` acts as sink + ejection (§3.4); signs are labels only (§1.2) — never pass-through blocks, so a piston's own filter sign cannot become a pipe bend around it |
 
 #### 1.1.1 Colour rules (exact CraftBook `expandNeighbour` semantics)
 
@@ -96,8 +96,13 @@ recognition. No protection/region checks are performed (§1.7.7).
    terminal:
    - **Sink piston** (facing inventory-like block): when the BFS reaches
      it, try to deliver this stack's sign-filtered amount into the facing
-     destination (fills to capacity). What cannot be placed there keeps
-     travelling and is offered to the next sinks in BFS order.
+     destination (fills to capacity). What cannot be placed there for
+     capacity reasons keeps travelling and is offered to the next sinks
+     in BFS order. The sign-filtered-out amount, however, does not travel
+     beyond that sink node: the branch through it is pruned for this stack
+     (as for a gate, below), though it may still reach a sink via any
+     other valid path. Hence an inline filtered sink piston blocks
+     non-matching items from passing sideways/onward through it.
    - **Gate piston** (facing anything else: glass, another piston, air):
      pass-through node the stack may only *enter* if it passes the sign
      filter. A rejected stack simply does not take that branch — the gate
@@ -368,9 +373,11 @@ perf parity only for pathological builds.
 ### 4.1 Tube classification
 
 Precomputed `EnumMap`-backed ordinal table: `Material → TubeKind`
-(`GLASS, STAINED_GLASS(color), PANE, PISTON, STICKY_PISTON, DROPPER, WALL_SIGN,
+(`GLASS, STAINED_GLASS(color), PANE, PISTON, STICKY_PISTON, DROPPER, SIGN,
 OTHER`), colour from a second table indexed by ordinal. No per-probe switch
-strings, no `ItemUtil`-style 16-case ladders at runtime.
+strings, no `ItemUtil`-style 16-case ladders at runtime. `SIGN` is classified
+only so sign place/break/edit stays invalidation-relevant (piston filters);
+`isPipeBlock` excludes it — no item path ever steps onto a sign block.
 
 ### 4.2 PipeFilter (parsed once per sign)
 

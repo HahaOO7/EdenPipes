@@ -117,6 +117,9 @@ public final class PathFinder {
                     deliveries.add(new Delivery(node, accepted, remaining, chain(parent, node)));
                     if (remaining == 0) break;
                 }
+                // Filter-rejected at a sink: do not travel beyond that sink node;
+                // other queued branches may still reach a sink via a valid path.
+                if (offer.rejectedAs() == RejectReason.SINK_FILTER) continue;
             }
             for (int nb : network.neighbours(node)) {
                 if (visited[nb]) continue;

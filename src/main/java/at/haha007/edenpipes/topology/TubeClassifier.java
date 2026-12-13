@@ -64,8 +64,12 @@ public final class TubeClassifier {
         return COLORS[m.ordinal()];
     }
 
+    /** Signs are labels (piston filters, §1.2), never transit nodes: the kind
+     * stays SIGN for invalidation relevance, but no item path may step onto a
+     * sign — otherwise a piston's own filter sign becomes a pipe bend around it. */
     public static boolean isPipeBlock(Material m) {
-        return kindOf(m) != TubeKind.OTHER;
+        TubeKind kind = kindOf(m);
+        return kind != TubeKind.OTHER && kind != TubeKind.SIGN;
     }
 
     /** Any block whose place/break/physics can change topology or a piston's role (§3.1). */

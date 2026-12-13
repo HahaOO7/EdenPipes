@@ -90,6 +90,19 @@ final class Fixture {
         sign.update(true, false);
     }
 
+    /** Wall [Pipe] sign on the `dir` side of the piston at the offset, facing `dir`
+     * (backing block = the piston; SignCache rule). */
+    void pipeWallSign(int pistonDx, int pistonDy, int pistonDz, BlockFace dir, String include, String exclude) {
+        Block signBlock = setFacing(pistonDx + dir.getModX(), pistonDy + dir.getModY(), pistonDz + dir.getModZ(),
+                Material.OAK_WALL_SIGN, dir);
+        if (!(signBlock.getState() instanceof Sign sign)) throw new IllegalStateException("no sign at " + signBlock.getLocation());
+        var front = sign.getSide(Side.FRONT);
+        front.line(1, Component.text("[Pipe]"));
+        front.line(2, Component.text(include == null ? "" : include));
+        front.line(3, Component.text(exclude == null ? "" : exclude));
+        sign.update(true, false);
+    }
+
     /** Wire directly north of the source piston; pulse block slot one further north. */
     void leverBesideSource() {
         set(0, 0, -1, Material.REDSTONE_WIRE);

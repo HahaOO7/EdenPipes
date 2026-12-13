@@ -259,6 +259,67 @@ final class Scenarios {
             c.eq(9, f.count(srcB, Material.DIRT), "src dirt returned " + f.describe(srcB));
         }));
 
+        // Reported layout: source -> inline sink piston facing sideways (south) into a
+        // chest, filter includes only oak_fence -> unfiltered sink piston beyond it.
+        // A stone is filtered out at the first sink: it must be blocked there (returned
+        // to source), not travel sideways through that piston to the unfiltered sink.
+        out.add(scenario("filteredSinkRejectBlocksSidewaysPass", f -> {
+            Block src = f.set(-1, 0, 0, Material.CHEST);
+            f.setFacing(0, 0, 0, Material.STICKY_PISTON, BlockFace.WEST);
+            f.setFacing(1, 0, 0, Material.PISTON, BlockFace.SOUTH);
+            f.set(1, 0, 1, Material.CHEST);
+            f.setFacing(2, 0, 0, Material.PISTON, BlockFace.SOUTH);
+            f.set(2, 0, 1, Material.CHEST);
+            f.leverBesideSource();
+            f.pipeSign(1, 0, 0, "oak_fence", "");
+            f.fill(src, 0, Fixture.stack(Material.STONE, 10));
+            f.pulseAt(2);
+        }, (f, c) -> {
+            c.eq(10, f.count(f.at(-1, 0, 0), Material.STONE), "src stone blocked and returned " + f.describe(f.at(-1, 0, 0)));
+            c.eq(0, f.count(f.at(1, 0, 1), Material.STONE), "filtered dst has no stone " + f.describe(f.at(1, 0, 1)));
+            c.eq(0, f.count(f.at(2, 0, 1), Material.STONE), "unfiltered dst has no stone " + f.describe(f.at(2, 0, 1)));
+        }));
+
+        // Same inline layout, filter includes stone: inserted sideways into the
+        // filtered sink's chest, nothing travels on to the unfiltered sink.
+        out.add(scenario("filteredSinkPassInsertsSideways", f -> {
+            Block src = f.set(-1, 0, 0, Material.CHEST);
+            f.setFacing(0, 0, 0, Material.STICKY_PISTON, BlockFace.WEST);
+            f.setFacing(1, 0, 0, Material.PISTON, BlockFace.SOUTH);
+            f.set(1, 0, 1, Material.CHEST);
+            f.setFacing(2, 0, 0, Material.PISTON, BlockFace.SOUTH);
+            f.set(2, 0, 1, Material.CHEST);
+            f.leverBesideSource();
+            f.pipeSign(1, 0, 0, "stone", "");
+            f.fill(src, 0, Fixture.stack(Material.STONE, 10));
+            f.pulseAt(2);
+        }, (f, c) -> {
+            c.eq(0, f.count(f.at(-1, 0, 0), Material.STONE), "src drained " + f.describe(f.at(-1, 0, 0)));
+            c.eq(10, f.count(f.at(1, 0, 1), Material.STONE), "filtered dst stone " + f.describe(f.at(1, 0, 1)));
+            c.eq(0, f.count(f.at(2, 0, 1), Material.STONE), "unfiltered dst empty " + f.describe(f.at(2, 0, 1)));
+        }));
+
+        // Reported layout: sticky -> glass -> gate piston (filter passes stone,
+        // wall [Pipe] sign on its west side) -> glass above that sign -> sink piston.
+        // Signs are labels, never transit nodes: with the sign excluded the stone
+        // has no valid onward path past the gate piston and returns to the source.
+        out.add(scenario("signIsNotPassThrough", f -> {
+            Block src = f.set(-1, 0, 0, Material.CHEST);
+            f.setFacing(0, 0, 0, Material.STICKY_PISTON, BlockFace.WEST);
+            f.set(0, 1, 0, Material.GLASS);
+            f.setFacing(0, 2, 0, Material.PISTON, BlockFace.EAST);
+            f.pipeWallSign(0, 2, 0, BlockFace.WEST, "stone", "");
+            f.set(-1, 3, 0, Material.GLASS);
+            f.setFacing(-2, 3, 0, Material.PISTON, BlockFace.WEST);
+            f.set(-3, 3, 0, Material.CHEST);
+            f.leverBesideSource();
+            f.fill(src, 0, Fixture.stack(Material.STONE, 10));
+            f.pulseAt(2);
+        }, (f, c) -> {
+            c.eq(10, f.count(f.at(-1, 0, 0), Material.STONE), "src stone returned " + f.describe(f.at(-1, 0, 0)));
+            c.eq(0, f.count(f.at(-3, 3, 0), Material.STONE), "dst beyond sign empty " + f.describe(f.at(-3, 3, 0)));
+        }));
+
         out.add(scenario("furnaceResultIsSource", f -> {
             Block furnace = f.setFacing(-1, 0, 0, Material.FURNACE, BlockFace.EAST);
             f.setFacing(0, 0, 0, Material.STICKY_PISTON, BlockFace.WEST);

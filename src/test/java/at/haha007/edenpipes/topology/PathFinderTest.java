@@ -22,6 +22,10 @@ class PathFinderTest {
     private static final Network.SinkKind SINK = Network.SinkKind.PISTON;
 
     private static Network network(TubeClassifier.TubeKind[] kinds, Network.SinkKind[] sinks, int[][] adjacency) {
+        return network(kinds, sinks, adjacency, new PipeFilter[kinds.length]);
+    }
+
+    private static Network network(TubeClassifier.TubeKind[] kinds, Network.SinkKind[] sinks, int[][] adjacency, PipeFilter[] filters) {
         int n = kinds.length;
         long[] positions = new long[n];
         LongIntMap index = new LongIntMap(n);
@@ -31,7 +35,6 @@ class PathFinderTest {
         }
         BlockFace[] facings = new BlockFace[n];
         Arrays.fill(facings, BlockFace.EAST);
-        PipeFilter[] filters = new PipeFilter[n];
         long[] chunks = {PackedPos.chunkKey(0, 0)};
         return new Network(positions, kinds, facings, filters, sinks, adjacency, chunks, index, false);
     }
@@ -121,5 +124,62 @@ class PathFinderTest {
         assertEquals(64, result.remainder());
         assertEquals(PathFinder.RejectReason.SOURCE_FILTER, result.rejections().getFirst().reason());
         assertEquals(List.of(0), result.primaryPath());
+    }
+
+    @Test
+    void filteredSinkRejectPrunesSidewaysPath() {
+        // Inline filtered sink (node 1) with an unfiltered sink beyond it (node 2):
+        // a filter-rejected stack must not travel through node 1 to node 2.
+        Network network = network(
+                new TubeClassifier.TubeKind[]{SRC, PISTON, PISTON},
+                new Network.SinkKind[]{NONE, SINK, SINK},
+                new int[][]{{1}, {2}, {}},
+                new PipeFilter[]{null, PipeFilter.PASS_ALL, null});
+        PathFinder.Result result = PathFinder.trace(network, 0, 64, false, true,
+                _ -> true,
+                (node, remaining) -> node == 1
+                        ? PathFinder.Offer.rejected(PathFinder.RejectReason.SINK_FILTER)
+                        : PathFinder.Offer.accepted(remaining));
+        assertEquals(0, result.delivered());
+        assertEquals(64, result.remainder());
+        assertTrue(result.deliveries().isEmpty());
+        assertTrue(result.destinationSinks().isEmpty());
+        assertEquals(1, result.rejections().size());
+        assertEquals(1, result.rejections().getFirst().node());
+        assertEquals(PathFinder.RejectReason.SINK_FILTER, result.rejections().getFirst().reason());
+    }
+
+    @Test
+    void filteredSinkRejectKeepsAlternatePath() {
+        // Same filtered sink pruning, but an unfiltered branch reaches the last sink.
+        Network network = network(
+                new TubeClassifier.TubeKind[]{SRC, PISTON, GLASS, PISTON},
+                new Network.SinkKind[]{NONE, SINK, NONE, SINK},
+                new int[][]{{1, 2}, {3}, {3}, {}},
+                new PipeFilter[]{null, PipeFilter.PASS_ALL, null, null});
+        PathFinder.Result result = PathFinder.trace(network, 0, 64, false, true,
+                _ -> true,
+                (node, remaining) -> node == 1
+                        ? PathFinder.Offer.rejected(PathFinder.RejectReason.SINK_FILTER)
+                        : PathFinder.Offer.accepted(remaining));
+        assertEquals(64, result.delivered());
+        assertEquals(List.of(0, 2, 3), result.primaryPath());
+        assertEquals(Set.of(3), result.destinationSinks());
+    }
+
+    @Test
+    void fullFilteredSinkStillChainsOnwards() {
+        // Filter passes but the sink takes nothing (full): remainder keeps travelling.
+        Network network = network(
+                new TubeClassifier.TubeKind[]{SRC, PISTON, PISTON},
+                new Network.SinkKind[]{NONE, SINK, SINK},
+                new int[][]{{1}, {2}, {}},
+                new PipeFilter[]{null, PipeFilter.PASS_ALL, null});
+        PathFinder.Result result = PathFinder.trace(network, 0, 32, false, true,
+                _ -> true,
+                (node, remaining) -> PathFinder.Offer.accepted(node == 1 ? 0 : remaining));
+        assertEquals(32, result.delivered());
+        assertEquals(Set.of(2), result.destinationSinks());
+        assertEquals(List.of(0, 1, 2), result.primaryPath());
     }
 }

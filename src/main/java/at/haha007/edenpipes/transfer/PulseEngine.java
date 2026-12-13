@@ -72,6 +72,11 @@ public final class PulseEngine {
     private long buildsAborted;
     private long fallbackPulses;
 
+    // Set by offerToSink when the sink's filter (or its PipeFilterEvent) rejects the
+    // tracked stack; read immediately by graphDeliverOne to prune travel beyond that
+    // sink. Main-thread only, reset at the start of every offerToSink call.
+    private boolean sinkFilterRejected;
+
     // reusable BFS scratch: visit stamps avoid per-pulse clearing/allocation
     private int[] visitStamps = new int[64];
     private int visitGeneration;
@@ -364,6 +369,10 @@ public final class PulseEngine {
                 if (rem.size() > 1) extraLeftovers.addAll(rem.subList(1, rem.size()));
                 current = rem.isEmpty() ? null : rem.getFirst();
                 if (PortImpls.isAir(current)) return null;
+                // Filter-rejected at a sink: do not travel beyond that sink node
+                // (sideways/onward); other queued branches keep their valid paths.
+                // Capacity remainders (filter passed) still expand onwards below.
+                if (sinkFilterRejected) continue;
             }
             for (int nb : network.neighbours(node)) {
                 if (visitStamps[nb] == visitGeneration) continue;
@@ -396,6 +405,7 @@ public final class PulseEngine {
      */
     private List<ItemStack> offerToSink(World world, Network network,
                                         int node, ItemStack stack, List<ItemStack> extraLeftovers) {
+        sinkFilterRejected = false;
         if (PortImpls.isAir(stack)) return List.of();
         Block nodeBlock = blockAt(world, network.position(node));
         if (network.sinkKind(node) == Network.SinkKind.DROPPER) {
@@ -417,7 +427,10 @@ public final class PulseEngine {
             boolean allowed = filter.passesStack(stack);
             var event = new PipeFilterEvent(nodeBlock, stack, allowed);
             Bukkit.getPluginManager().callEvent(event);
-            if (event.isCancelled() || !event.isAllowed()) return List.of(stack);
+            if (event.isCancelled() || !event.isAllowed()) {
+                sinkFilterRejected = true;
+                return List.of(stack);
+            }
         }
         BlockFace facing = network.facing(node);
         Block dest = nodeBlock.getRelative(facing);
