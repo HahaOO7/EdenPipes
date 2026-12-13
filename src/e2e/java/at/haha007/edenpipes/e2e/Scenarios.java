@@ -3,10 +3,10 @@ package at.haha007.edenpipes.e2e;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.JukeboxPlayable;
 import io.papermc.paper.datacomponent.item.PotionContents;
-import org.bukkit.Bukkit;
-import org.bukkit.JukeboxSong;
+import io.papermc.paper.registry.RegistryAccess;
+import io.papermc.paper.registry.RegistryKey;
+import io.papermc.paper.registry.keys.JukeboxSongKeys;
 import org.bukkit.Material;
-import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.Crafter;
@@ -88,7 +88,9 @@ final class Scenarios {
 
     /** Grants JUKEBOX_PLAYABLE to any stack (vanilla record check is component-based). */
     private static ItemStack withPlayableComponent(ItemStack stack) {
-        var song = Bukkit.getRegistry(JukeboxSong.class).get(NamespacedKey.minecraft("cat"));
+        var song = RegistryAccess.registryAccess()
+                .getRegistry(RegistryKey.JUKEBOX_SONG)
+                .getOrThrow(JukeboxSongKeys.CAT);
         stack.setData(DataComponentTypes.JUKEBOX_PLAYABLE, JukeboxPlayable.jukeboxPlayable(song).build());
         return stack;
     }
@@ -190,6 +192,49 @@ final class Scenarios {
         }, (f, c) -> {
             Block dst = f.at(5, 0, 0);
             c.eq(20, f.count(dst, Material.STONE), "dst stone " + f.describe(dst));
+        }));
+
+        // Reported layout: the vertical arm reaches the sink straight through a
+        // pane chain; the horizontal arm would have to turn 90° at the crossing
+        // pane (drawing col 4, row 4) to reach it — panes run straight only.
+        //   ....s..        z: 0..8 top-down (dx = column, dz = row)
+        //   ....g..
+        //   ....p..
+        //   ....p..
+        //   sgppppg
+        //   ....p..
+        //   ....p..
+        //   ....g..
+        //   ....k..
+        out.add(scenario("paneChainNoCornerTurn", f -> {
+            Block topSrc = f.set(4, 0, -1, Material.CHEST);
+            f.setFacing(4, 0, 0, Material.STICKY_PISTON, BlockFace.NORTH);
+            f.set(4, 0, 1, Material.GLASS);
+            f.set(4, 0, 2, Material.GLASS_PANE);
+            f.set(4, 0, 3, Material.GLASS_PANE);
+            Block leftSrc = f.set(-1, 0, 4, Material.CHEST);
+            f.setFacing(0, 0, 4, Material.STICKY_PISTON, BlockFace.WEST);
+            f.set(1, 0, 4, Material.GLASS);
+            f.set(2, 0, 4, Material.GLASS_PANE);
+            f.set(3, 0, 4, Material.GLASS_PANE);
+            f.set(4, 0, 4, Material.GLASS_PANE);
+            f.set(5, 0, 4, Material.GLASS_PANE);
+            f.set(6, 0, 4, Material.GLASS);
+            f.set(4, 0, 5, Material.GLASS_PANE);
+            f.set(4, 0, 6, Material.GLASS_PANE);
+            f.set(4, 0, 7, Material.GLASS);
+            f.setFacing(4, 0, 8, Material.PISTON, BlockFace.SOUTH);
+            f.set(4, 0, 9, Material.CHEST);
+            f.pulseWireAt(3, 0, 0, BlockFace.WEST, 2);
+            f.pulseWireAt(0, 0, 3, BlockFace.NORTH, 4);
+            f.fill(topSrc, 0, Fixture.stack(Material.STONE, 10));
+            f.fill(leftSrc, 0, Fixture.stack(Material.DIRT, 20));
+        }, (f, c) -> {
+            Block dst = f.at(4, 0, 9);
+            c.eq(10, f.count(dst, Material.STONE), "dst stone (straight arm) " + f.describe(dst));
+            c.eq(0, f.count(dst, Material.DIRT), "dst dirt (corner arm) " + f.describe(dst));
+            c.eq(20, f.count(f.at(-1, 0, 4), Material.DIRT), "left src retains dirt");
+            c.eq(0, f.count(f.at(4, 0, -1), Material.STONE), "top src drained");
         }));
 
         out.add(scenario("gatePistonFilter", f -> {

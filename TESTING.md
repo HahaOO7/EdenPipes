@@ -28,7 +28,7 @@ on the server main thread:
 
 Current scenarios: `straightTube`, `includeFilterSkipsDirt`, `excludeFilter`,
 `fullDestinationReturnsToSource`, `twoPulsesMoveTwoStacks`,
-`mismatchedStainedGlassBlocks`, `paneIntersectionPasses`, `gatePistonFilter`,
+`mismatchedStainedGlassBlocks`, `paneIntersectionPasses`, `paneChainNoCornerTurn`, `gatePistonFilter`,
 `furnaceResultIsSource`, `branchSecondSinkWhenFirstFull`, plus a container
 matrix (§3.3) covering every port type as source and sink:
 `genericSource/Sink_<trapped_chest|barrel|hopper|shulker_box|dispenser|copper_chest>`,

@@ -168,27 +168,76 @@ public final class NetworkBuilder {
                 Material nMat = neighbour.getType();
                 if (nMat == Material.MOVING_PISTON) hitMovingPiston = true;
 
-                long targetPos;
+                long targetPos = 0; // overwritten in both branches below (pane branch only when landed)
                 Material targetMat = nMat; // overwritten in both branches below
                 Block targetBlock;
                 if (TubeClassifier.isPane(nMat)) {
-                    int bx = nx + dir.getModX(), by = ny + dir.getModY(), bz = nz + dir.getModZ();
-                    if (!traverseUnloaded) {
-                        int cx = bx >> 4, cz = bz >> 4;
-                        if (cx != lastChunkX || cz != lastChunkZ) {
-                            lastChunkX = cx;
-                            lastChunkZ = cz;
-                            lastChunkLoaded = world.isChunkLoaded(cx, cz);
+                    // Pane chains are traversed straight only (§1.1): intermediate
+                    // panes never become nodes, so a pane position can never turn a
+                    // corner into a perpendicular arm. This simulates the old
+                    // pane-node steps along `dir` until the first non-pane block:
+                    // a step out of a landed pane node is a glass step, a step
+                    // into a pane is a pane step (colour rules unchanged).
+                    // Invariant: (stepX,stepY,stepZ)/stepMat/stepBlock is the
+                    // block one step ahead of the current position along `dir`,
+                    // already fetched; curMat is the current position's material.
+                    Material curMat = fromMat;
+                    int stepX = nx, stepY = ny, stepZ = nz;
+                    Material stepMat = nMat;
+                    Block stepBlock = neighbour;
+                    Block landedBlock = null;
+                    while (true) {
+                        if (!TubeClassifier.isPane(stepMat)) {
+                            // Only reachable stepping out of a landed pane node.
+                            if (!TubeClassifier.isPipeBlock(stepMat)
+                                    || TubeClassifier.glassStepBlocked(curMat, stepMat)) break;
+                            targetMat = stepMat;
+                            targetPos = PackedPos.pack(stepX, stepY, stepZ);
+                            landedBlock = stepBlock;
+                            break;
                         }
-                        if (!lastChunkLoaded) continue;
+                        int bx = stepX + dir.getModX(), by = stepY + dir.getModY(), bz = stepZ + dir.getModZ();
+                        if (!traverseUnloaded) {
+                            int cx = bx >> 4, cz = bz >> 4;
+                            if (cx != lastChunkX || cz != lastChunkZ) {
+                                lastChunkX = cx;
+                                lastChunkZ = cz;
+                                lastChunkLoaded = world.isChunkLoaded(cx, cz);
+                            }
+                            if (!lastChunkLoaded) break;
+                        }
+                        Block beyond = world.getBlockAt(bx, by, bz);
+                        Material bMat = beyond.getType();
+                        if (bMat == Material.MOVING_PISTON) hitMovingPiston = true;
+                        if (!TubeClassifier.isPipeBlock(bMat)
+                                || TubeClassifier.paneStepBlocked(curMat, stepMat, bMat)) break;
+                        if (!TubeClassifier.isPane(bMat)) {
+                            targetMat = bMat;
+                            targetPos = PackedPos.pack(bx, by, bz);
+                            landedBlock = beyond;
+                            break;
+                        }
+                        // Beyond is another pane: the old model landed on it as a
+                        // node. Continue straight only — never expand it sideways.
+                        curMat = bMat;
+                        stepX = bx + dir.getModX();
+                        stepY = by + dir.getModY();
+                        stepZ = bz + dir.getModZ();
+                        if (!traverseUnloaded) {
+                            int cx = stepX >> 4, cz = stepZ >> 4;
+                            if (cx != lastChunkX || cz != lastChunkZ) {
+                                lastChunkX = cx;
+                                lastChunkZ = cz;
+                                lastChunkLoaded = world.isChunkLoaded(cx, cz);
+                            }
+                            if (!lastChunkLoaded) break;
+                        }
+                        stepBlock = world.getBlockAt(stepX, stepY, stepZ);
+                        stepMat = stepBlock.getType();
+                        if (stepMat == Material.MOVING_PISTON) hitMovingPiston = true;
                     }
-                    Block beyond = world.getBlockAt(bx, by, bz);
-                    targetMat = beyond.getType();
-                    if (targetMat == Material.MOVING_PISTON) hitMovingPiston = true;
-                    if (!TubeClassifier.isPipeBlock(targetMat)) continue;
-                    if (TubeClassifier.paneStepBlocked(fromMat, nMat, targetMat)) continue;
-                    targetPos = PackedPos.pack(bx, by, bz);
-                    targetBlock = beyond;
+                    if (landedBlock == null) continue;
+                    targetBlock = landedBlock;
                 } else {
                     if (!TubeClassifier.isPipeBlock(nMat)) continue;
                     if (TubeClassifier.glassStepBlocked(fromMat, nMat)) continue;

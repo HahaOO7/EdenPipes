@@ -118,6 +118,19 @@ final class Fixture {
         timeline.computeIfAbsent(tickOffset + 1, _ -> () -> setLever(false));
     }
 
+    /**
+     * Pulse a sticky piston adjacent to a wire at (dx,dy,dz): places the wire and a
+     * trigger slot one step further along {@code away}, for layouts whose source
+     * piston is not at the fixture origin ({@link #leverBesideSource()}).
+     */
+    @SuppressWarnings("SameParameterValue") // dy kept for symmetry with at/set
+    void pulseWireAt(int dx, int dy, int dz, BlockFace away, int tickOffset) {
+        set(dx, dy, dz, Material.REDSTONE_WIRE);
+        Block trig = at(dx + away.getModX(), dy + away.getModY(), dz + away.getModZ());
+        timeline.computeIfAbsent(tickOffset, _ -> () -> trig.setType(Material.REDSTONE_BLOCK, true));
+        timeline.computeIfAbsent(tickOffset + 1, _ -> () -> trig.setType(Material.AIR, true));
+    }
+
     Inventory inventoryOf(Block block) {
         BlockState state = block.getState();
         if (state instanceof Container c) return c.getInventory();
