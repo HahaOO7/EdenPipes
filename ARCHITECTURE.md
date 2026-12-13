@@ -162,8 +162,9 @@ time — the cached `PipeFilter` (§4.2) holds only concrete tokens.
 
 New keys §5. Migration is done by command, not docs: `/edenpipes migrate`
 (admin permission) reads CraftBook's `config.yml` when present and copies
-`stack-per-move`/`require-sign`, converts its `variables` map into
-`variables.yml`, and reports whether CraftBook's Pipes mechanic is still
+`stack-per-move`/`require-sign`, converts the `global|`-scoped entries of
+CraftBook's `variables.yml` (its `variables:` map) into `variables.yml`,
+and reports whether CraftBook's Pipes mechanic is still
 active (it cannot toggle another plugin's config). Diagonal/insulator keys
 from old configs are reported as unsupported and dropped.
 

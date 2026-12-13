@@ -29,6 +29,14 @@ public final class CraftBookCompat {
         return file.exists() ? file : null;
     }
 
+    /** CraftBook stores its Variables mechanic data in a dedicated file, not config.yml. */
+    public static File craftBookVariablesFile() {
+        File folder = craftBookDataFolder();
+        if (folder == null) return null;
+        File file = new File(folder, "variables.yml");
+        return file.exists() ? file : null;
+    }
+
     /** @return true when CraftBook is present and its Pipes mechanic appears enabled. */
     public static boolean isPipesActive() {
         Plugin plugin = Bukkit.getPluginManager().getPlugin("CraftBook");

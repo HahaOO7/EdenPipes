@@ -24,7 +24,10 @@ import org.bukkit.entity.Player;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 /** /edenpipes inspect | stats | explain | render | reload | migrate (§1.5, §6). */
 public final class EdenCommand {
@@ -219,13 +222,14 @@ public final class EdenCommand {
 
     private void migrate(CommandSender sender) {
         File craftbookConfig = at.haha007.edenpipes.compat.CraftBookCompat.craftBookConfigFile();
-        if (craftbookConfig == null) {
-            sender.sendMessage("§cCraftBook config.yml not found; nothing to migrate.");
+        File craftbookVariables = at.haha007.edenpipes.compat.CraftBookCompat.craftBookVariablesFile();
+        if (craftbookConfig == null && craftbookVariables == null) {
+            sender.sendMessage("§cCraftBook config.yml/variables.yml not found; nothing to migrate.");
             return;
         }
-        YamlConfiguration cb = YamlConfiguration.loadConfiguration(craftbookConfig);
-        ConfigurationSection pipes = cb.getConfigurationSection("mechanics.Pipes");
-        if (pipes == null) pipes = cb.getConfigurationSection("Pipes");
+        YamlConfiguration cb = craftbookConfig == null ? null : YamlConfiguration.loadConfiguration(craftbookConfig);
+        ConfigurationSection pipes = cb == null ? null : cb.getConfigurationSection("mechanics.Pipes");
+        if (pipes == null && cb != null) pipes = cb.getConfigurationSection("Pipes");
         List<String> report = new ArrayList<>();
         if (pipes == null) {
             report.add("No mechanics.Pipes section found in CraftBook config.");
@@ -251,21 +255,73 @@ public final class EdenCommand {
                 report.add("Could not save config.yml: " + e.getMessage());
             }
         }
-        ConfigurationSection vars = cb.getConfigurationSection("variables");
+        // CraftBook's Variables mechanic lives in its own variables.yml, keyed
+        // "scope|name" under a top-level "variables:" section; only global
+        // variables have an EdenPipes equivalent (flat name -> value).
+        ConfigurationSection vars = null;
+        String varsSource = null;
+        if (craftbookVariables != null) {
+            var vb = YamlConfiguration.loadConfiguration(craftbookVariables);
+            vars = vb.getConfigurationSection("variables");
+            if (vars == null && !vb.getKeys(false).isEmpty()) vars = vb;
+            if (vars != null) varsSource = "variables.yml";
+        }
+        if (vars == null && cb != null) {
+            vars = cb.getConfigurationSection("variables");
+            if (vars != null) varsSource = "config.yml";
+        }
         if (vars != null) {
+            var seen = new LinkedHashSet<String>();
             YamlConfiguration out = new YamlConfiguration();
+            int droppedScoped = 0;
+            int droppedInvalid = 0;
             for (String key : vars.getKeys(false)) {
+                String name = key;
+                int sep = key.indexOf('|');
+                if (sep >= 0) {
+                    if (!key.substring(0, sep).equalsIgnoreCase("global")) {
+                        droppedScoped++;
+                        continue;
+                    }
+                    name = key.substring(sep + 1);
+                }
+                name = name.trim().toLowerCase(Locale.ROOT);
                 Object value = vars.get(key);
-                if (value != null) out.set(key, value.toString());
+                if (name.isEmpty() || value == null || value instanceof Map) {
+                    droppedInvalid++;
+                    continue;
+                }
+                String text;
+                if (value instanceof List<?> list) {
+                    StringBuilder joined = new StringBuilder();
+                    for (Object item : list) {
+                        if (!joined.isEmpty()) joined.append(',');
+                        joined.append(item);
+                    }
+                    text = joined.toString();
+                } else {
+                    text = value.toString();
+                }
+                if (!seen.add(name)) {
+                    droppedInvalid++;
+                } else {
+                    out.set(name, text);
+                }
             }
-            try {
-                out.save(new File(plugin.getDataFolder(), "variables.yml"));
-                report.add("Converted CraftBook variables -> variables.yml (" + vars.getKeys(false).size() + " entries).");
-            } catch (IOException e) {
-                report.add("Could not write variables.yml: " + e.getMessage());
+            if (!seen.isEmpty()) {
+                try {
+                    out.save(new File(plugin.getDataFolder(), "variables.yml"));
+                    report.add("Converted CraftBook variables (" + varsSource + ") -> variables.yml (" + seen.size() + " entries).");
+                } catch (IOException e) {
+                    report.add("Could not write variables.yml: " + e.getMessage());
+                }
+            } else {
+                report.add("No global CraftBook variables to convert in " + varsSource + ".");
             }
+            if (droppedScoped > 0) report.add("Dropped " + droppedScoped + " non-global (scoped) CraftBook variables.");
+            if (droppedInvalid > 0) report.add("Dropped " + droppedInvalid + " invalid/duplicate CraftBook variables.");
         } else {
-            report.add("No CraftBook variables section to convert.");
+            report.add("No CraftBook variables found in variables.yml/config.yml to convert.");
         }
         boolean active = at.haha007.edenpipes.compat.CraftBookCompat.isPipesActive();
         report.add(active
