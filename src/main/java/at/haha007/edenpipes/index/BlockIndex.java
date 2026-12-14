@@ -53,6 +53,11 @@ public final class BlockIndex {
         for (long chunkKey : network.chunkKeys()) {
             wi.byChunk.computeIfAbsent(chunkKey, _ -> new HashSet<>()).add(network);
         }
+        // Truncated-at chunks share byChunk registration with touching chunks:
+        // loading such a chunk evicts its set (see evictTruncatedOnLoad).
+        for (long chunkKey : network.truncatedChunkKeys()) {
+            wi.byChunk.computeIfAbsent(chunkKey, _ -> new HashSet<>()).add(network);
+        }
     }
 
     public void invalidateChunk(World world, int chunkX, int chunkZ) {
@@ -72,6 +77,23 @@ public final class BlockIndex {
         invalidateChunk(world, chunkX, chunkZ);
     }
 
+    /**
+     * A chunk (re)loaded: evict networks whose build was truncated at that chunk,
+     * so the next pulse rebuilds across it. Truncated-at keys share the byChunk
+     * set with touching keys; a merely-touching entry at load time was built
+     * facing into the then-unloaded chunk (touching entries are otherwise
+     * already evicted on unload), so evicting the set is the truncated eviction.
+     * No scan or rebuild here — the next pulse rebuilds lazily.
+     */
+    public void evictTruncatedOnLoad(World world, int chunkX, int chunkZ) {
+        WorldIndex wi = worlds.get(world.getUID());
+        if (wi == null) return;
+        long key = PackedPos.chunkKey(chunkX, chunkZ);
+        var truncated = wi.byChunk.remove(key);
+        if (truncated == null) return;
+        for (Network network : truncated) evict(wi, network);
+    }
+
     private void evict(WorldIndex wi, Network network) {
         if (!wi.networks.remove(network)) return;
         for (long pos : networkPositions(network)) {
@@ -79,6 +101,13 @@ public final class BlockIndex {
         }
         for (long chunkKey : network.chunkKeys()) {
             Set<Network> set = wi.byChunk.get(chunkKey);
+            if (set != null) {
+                set.remove(network);
+                if (set.isEmpty()) wi.byChunk.remove(chunkKey);
+            }
+        }
+        for (long chunkKey : network.truncatedChunkKeys()) {
+            var set = wi.byChunk.get(chunkKey);
             if (set != null) {
                 set.remove(network);
                 if (set.isEmpty()) wi.byChunk.remove(chunkKey);

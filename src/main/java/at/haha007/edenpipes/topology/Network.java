@@ -17,12 +17,15 @@ public final class Network {
     final int[][] adjacency; // directed edges, node indices
     final LongIntMap indexByPos;
     final long[] chunkKeys;
+    /** Unloaded chunks (traverseUnloadedChunks off) where this build stopped at the
+     *  border or could not classify a facing destination; evicted when such a chunk loads. */
+    final long[] truncatedChunkKeys;
     private final boolean hasGates;
     private final boolean tooLarge;
 
     Network(long[] positions, TubeClassifier.TubeKind[] kinds, BlockFace[] facings,
             PipeFilter[] pistonFilters, SinkKind[] sinks, int[][] adjacency,
-            long[] chunkKeys, LongIntMap indexByPos, boolean tooLarge) {
+            long[] chunkKeys, long[] truncatedChunkKeys, LongIntMap indexByPos, boolean tooLarge) {
         this.positions = positions;
         this.kinds = kinds;
         this.facings = facings;
@@ -30,6 +33,7 @@ public final class Network {
         this.sinks = sinks;
         this.adjacency = adjacency;
         this.chunkKeys = chunkKeys;
+        this.truncatedChunkKeys = truncatedChunkKeys;
         this.tooLarge = tooLarge;
         this.indexByPos = indexByPos;
         boolean gates = false;
@@ -49,6 +53,7 @@ public final class Network {
     public boolean hasGates() { return hasGates; }
     public boolean tooLarge() { return tooLarge; }
     public long[] chunkKeys() { return chunkKeys; }
+    public long[] truncatedChunkKeys() { return truncatedChunkKeys; }
 
     public int indexOf(long packedPos) {
         return indexByPos.get(packedPos, -1);

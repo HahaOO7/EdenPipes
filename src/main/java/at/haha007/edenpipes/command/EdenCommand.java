@@ -154,7 +154,7 @@ public final class EdenCommand {
             return;
         }
         sender.sendMessage(msg(part("Network for ", NamedTextColor.YELLOW), part(pos(block), NamedTextColor.WHITE)));
-        sender.sendMessage(msg(part("Nodes: ", NamedTextColor.GRAY), part(network.size(), NamedTextColor.WHITE), part("  sinks: ", NamedTextColor.GRAY), part(countSinks(network), NamedTextColor.WHITE), part("  hasGates: ", NamedTextColor.GRAY), part(network.hasGates(), NamedTextColor.WHITE), part("  tooLarge: ", NamedTextColor.GRAY), part(network.tooLarge(), NamedTextColor.WHITE), part("  chunks: ", NamedTextColor.GRAY), part(network.chunkKeys().length, NamedTextColor.WHITE)));
+        sender.sendMessage(msg(part("Nodes: ", NamedTextColor.GRAY), part(network.size(), NamedTextColor.WHITE), part("  sinks: ", NamedTextColor.GRAY), part(countSinks(network), NamedTextColor.WHITE), part("  hasGates: ", NamedTextColor.GRAY), part(network.hasGates(), NamedTextColor.WHITE), part("  tooLarge: ", NamedTextColor.GRAY), part(network.tooLarge(), NamedTextColor.WHITE), part("  chunks: ", NamedTextColor.GRAY), part(network.chunkKeys().length, NamedTextColor.WHITE), part("  truncatedChunks: ", NamedTextColor.GRAY), part(network.truncatedChunkKeys().length, NamedTextColor.WHITE)));
         for (int i = 0; i < network.size(); i++) {
             if (network.kind(i) == TubeClassifier.TubeKind.OTHER) continue;
             long p = network.position(i);

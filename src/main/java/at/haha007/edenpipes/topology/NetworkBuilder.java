@@ -57,11 +57,14 @@ public final class NetworkBuilder {
         Network.SinkKind[] sinks;
         long[] chunkKeys; // deduped via chunkSet, insertion order
         final LongIntMap chunkSet = new LongIntMap(64);
+        long[] truncatedChunkKeys; // unloaded border chunks, deduped via truncatedChunkSet
+        final LongIntMap truncatedChunkSet = new LongIntMap(64);
         int[] edgeStart; // -1 until the node is expanded
         int[] edgeCount;
         int[] edgeEnds;
         int n;
         int chunkN;
+        int truncatedN;
         int edgeN;
         final LongIntMap indexByPos;
 
@@ -73,6 +76,7 @@ public final class NetworkBuilder {
             filters = new PipeFilter[capacity];
             sinks = new Network.SinkKind[capacity];
             chunkKeys = new long[Math.min(capacity, 64)];
+            truncatedChunkKeys = new long[16];
             edgeStart = new int[capacity];
             edgeCount = new int[capacity];
             Arrays.fill(edgeStart, -1);
@@ -101,6 +105,13 @@ public final class NetworkBuilder {
             chunkSet.put(key, 1);
             if (chunkN == chunkKeys.length) chunkKeys = Arrays.copyOf(chunkKeys, chunkKeys.length * 2);
             chunkKeys[chunkN++] = key;
+        }
+
+        void addTruncatedChunkKey(long key) {
+            if (truncatedChunkSet.get(key, -1) >= 0) return;
+            truncatedChunkSet.put(key, 1);
+            if (truncatedN == truncatedChunkKeys.length) truncatedChunkKeys = Arrays.copyOf(truncatedChunkKeys, truncatedChunkKeys.length * 2);
+            truncatedChunkKeys[truncatedN++] = key;
         }
 
         void addEdge(int target) {
@@ -138,6 +149,9 @@ public final class NetworkBuilder {
         boolean capped = false;
         // Single-entry chunk-loaded cache: correct regardless of hit rate, and
         // loaded state cannot change mid-build when traversal does not load chunks.
+        // Every unloaded neighbour chunk is recorded as a truncation point: the
+        // cached network is missing whatever lies beyond it, so BlockIndex evicts
+        // it when that chunk loads (next pulse then rebuilds across it).
         int lastChunkX = Integer.MIN_VALUE, lastChunkZ = Integer.MIN_VALUE;
         boolean lastChunkLoaded = false;
 
@@ -162,7 +176,10 @@ public final class NetworkBuilder {
                         lastChunkZ = cz;
                         lastChunkLoaded = world.isChunkLoaded(cx, cz);
                     }
-                    if (!lastChunkLoaded) continue;
+                    if (!lastChunkLoaded) {
+                        s.addTruncatedChunkKey(PackedPos.chunkKey(cx, cz));
+                        continue;
+                    }
                 }
                 Block neighbour = world.getBlockAt(nx, ny, nz);
                 Material nMat = neighbour.getType();
@@ -204,7 +221,10 @@ public final class NetworkBuilder {
                                 lastChunkZ = cz;
                                 lastChunkLoaded = world.isChunkLoaded(cx, cz);
                             }
-                            if (!lastChunkLoaded) break;
+                            if (!lastChunkLoaded) {
+                                s.addTruncatedChunkKey(PackedPos.chunkKey(cx, cz));
+                                break;
+                            }
                         }
                         Block beyond = world.getBlockAt(bx, by, bz);
                         Material bMat = beyond.getType();
@@ -230,7 +250,10 @@ public final class NetworkBuilder {
                                 lastChunkZ = cz;
                                 lastChunkLoaded = world.isChunkLoaded(cx, cz);
                             }
-                            if (!lastChunkLoaded) break;
+                            if (!lastChunkLoaded) {
+                                s.addTruncatedChunkKey(PackedPos.chunkKey(cx, cz));
+                                break;
+                            }
                         }
                         stepBlock = world.getBlockAt(stepX, stepY, stepZ);
                         stepMat = stepBlock.getType();
@@ -281,13 +304,14 @@ public final class NetworkBuilder {
                     : Arrays.copyOfRange(s.edgeEnds, start, start + s.edgeCount[i]);
         }
         long[] chunkKeys = Arrays.copyOf(s.chunkKeys, s.chunkN);
+        long[] truncatedChunkKeys = Arrays.copyOf(s.truncatedChunkKeys, s.truncatedN);
         Network network = new Network(
                 Arrays.copyOf(s.positions, n),
                 Arrays.copyOf(s.kinds, n),
                 Arrays.copyOf(s.facings, n),
                 Arrays.copyOf(s.filters, n),
                 Arrays.copyOf(s.sinks, n),
-                adjacency, chunkKeys, s.indexByPos, capped && !allowPartial);
+                adjacency, chunkKeys, truncatedChunkKeys, s.indexByPos, capped && !allowPartial);
         if (capped && !allowPartial) return new Result(network, true, false);
         return new Result(network, capped, false);
     }
@@ -308,7 +332,11 @@ public final class NetworkBuilder {
             // The facing block decides sink vs gate, so its chunk must invalidate this
             // network when the destination is placed/broken across a chunk border.
             s.addChunkKey(PackedPos.chunkKeyOf(PackedPos.pack(fx, fy, fz)));
-            if (cfg.traverseUnloadedChunks() || world.isChunkLoaded(fx >> 4, fz >> 4)) {
+            boolean destLoaded = cfg.traverseUnloadedChunks() || world.isChunkLoaded(fx >> 4, fz >> 4);
+            // Facing chunk unloaded: sink-vs-gate below is a guess (gate), so this
+            // build is truncated there too and must not outlive that chunk's load.
+            if (!destLoaded) s.addTruncatedChunkKey(PackedPos.chunkKey(fx >> 4, fz >> 4));
+            if (destLoaded) {
                 Block dest = world.getBlockAt(fx, fy, fz);
                 Material destMat = dest.getType();
                 if (destMat == Material.MOVING_PISTON) hitMovingPiston = true;

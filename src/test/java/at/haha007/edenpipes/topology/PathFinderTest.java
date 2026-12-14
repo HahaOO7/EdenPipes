@@ -36,7 +36,7 @@ class PathFinderTest {
         BlockFace[] facings = new BlockFace[n];
         Arrays.fill(facings, BlockFace.EAST);
         long[] chunks = {PackedPos.chunkKey(0, 0)};
-        return new Network(positions, kinds, facings, filters, sinks, adjacency, chunks, index, false);
+        return new Network(positions, kinds, facings, filters, sinks, adjacency, chunks, new long[0], index, false);
     }
 
     private static Network straight() {

@@ -197,7 +197,9 @@ External inventory types (other plugins' machines) plug in via the
 2. **No chunk loading during traversal** — BFS stays in loaded chunks;
    networks crossing unloaded chunks deliver within the loaded part
    (config `pipes.traverse-unloaded-chunks: false` restores CraftBook by
-   loading on demand).
+   loading on demand). Networks truncated at an unloaded chunk are recorded
+   at build time and evicted when that chunk loads, so the next pulse
+   rebuilds across it.
 3. **Budgeted pulses** — within budget, pulses execute synchronously in the
    redstone event (CraftBook parity). Only overflow queues to next tick(s),
    coalesced per source piston (§3.2); a queued pulse reads inventories when
@@ -277,7 +279,9 @@ flowchart LR
   flips its role (gate ↔ sink, §1.3.5/§3.3) without any pipe block moving.
   Dispenser-placed blocks (e.g. a shulker box in a loader) fire no `BlockPlaceEvent`, so `BlockDispenseEvent` of a relevant item invalidates the dispenser and its facing block too. No eager rebuild storms. Builds that probe a `MOVING_PISTON` (a block in transit settles silently on the next tick, with no event) are never cached and the pulse is skipped - so pushing a tube block with a piston cannot poison the cache with the block's transient absence.
 - Chunk unload: networks touching the chunk are evicted; rebuilt lazily on
-  next pulse. Chunk load: **no scan** (avoids load-time lag spikes).
+  next pulse. Chunk load: networks whose build stopped at that chunk (recorded
+  in `Network.truncatedChunkKeys` when `traverse-unloaded-chunks` is off) are
+  evicted; still **no scan/rebuild** (avoids load-time lag spikes).
 - Networks capped (`limits.max-network-blocks`, default 4096): builder aborts,
   network marked `tooLarge`, pulses degrade to §3.5 fallback walk with caps.
 
