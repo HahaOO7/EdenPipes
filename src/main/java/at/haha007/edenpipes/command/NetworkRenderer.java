@@ -82,15 +82,21 @@ public final class NetworkRenderer implements Listener {
         clear(viewer.getUniqueId());
         Session session = new Session();
         active.put(viewer.getUniqueId(), session);
-        Object level = Nms.levelOf(world);
-        int count = Math.min(network.size(), MAX_DISPLAYS);
-        for (int i = 0; i < count; i++) {
-            long packed = network.position(i);
-            int x = PackedPos.x(packed), y = PackedPos.y(packed), z = PackedPos.z(packed);
-            Color glow = colorFor(network.kind(i), network.sinkKind(i), i == 0,
-                    network.filter(i) != null,
-                    TubeClassifier.colorOf(world.getBlockAt(x, y, z).getType()));
-            show(viewer, session, buildDisplay(level, x, y, z, glow, SCALE));
+        try {
+            Object level = Nms.levelOf(world);
+            int count = Math.min(network.size(), MAX_DISPLAYS);
+            for (int i = 0; i < count; i++) {
+                long packed = network.position(i);
+                int x = PackedPos.x(packed), y = PackedPos.y(packed), z = PackedPos.z(packed);
+                Color glow = colorFor(network.kind(i), network.sinkKind(i), i == 0,
+                        network.filter(i) != null,
+                        TubeClassifier.colorOf(world.getBlockAt(x, y, z).getType()));
+                show(viewer, session, buildDisplay(level, x, y, z, glow, SCALE));
+            }
+        } catch (RuntimeException e) {
+            // Unwind: remove any partially-shown displays instead of stranding the session.
+            clear(viewer.getUniqueId());
+            throw e;
         }
         return session.shownIds.size();
     }
@@ -166,8 +172,9 @@ public final class NetworkRenderer implements Listener {
 
     private void show(Player viewer, Session session, FakeDisplay display) {
         Nms.send(viewer, display.addPacket());
-        Nms.send(viewer, display.dataPacket());
+        // Track before the metadata send: if it throws, clear() must still remove this id.
         session.shownIds.add(display.id());
+        Nms.send(viewer, display.dataPacket());
     }
 
     /** Path highlight colour: magenta destination, red blocked, yellow route. */
@@ -187,51 +194,69 @@ public final class NetworkRenderer implements Listener {
         clear(viewer.getUniqueId());
         Session session = new Session();
         active.put(viewer.getUniqueId(), session);
-        Object level = Nms.levelOf(world);
         List<FakeDisplay> steps = new ArrayList<>();
         List<FakeDisplay> extras = new ArrayList<>();
-        Set<Long> shownPositions = new HashSet<>();
-        Set<Integer> pathNodes = new HashSet<>(path);
-        int total = 0;
-        for (int node : path) {
-            if (total >= MAX_DISPLAYS) break;
-            long packed = network.position(node);
-            shownPositions.add(packed);
-            boolean destination = destinationSinks.contains(node);
-            steps.add(buildDisplay(level, PackedPos.x(packed), PackedPos.y(packed), PackedPos.z(packed),
-                    pathColor(destination, false), destination ? 1.15f : 1.08f));
-            total++;
-        }
-        for (int node : blockedNodes) {
-            if (total >= MAX_DISPLAYS) break;
-            if (pathNodes.contains(node)) continue;
-            long packed = network.position(node);
-            if (!shownPositions.add(packed)) continue;
-            extras.add(buildDisplay(level, PackedPos.x(packed), PackedPos.y(packed), PackedPos.z(packed),
-                    pathColor(false, true), 1.08f));
-            total++;
-        }
-        for (long packed : destinationBlocks) {
-            if (total >= MAX_DISPLAYS) break;
-            if (!shownPositions.add(packed)) continue;
-            extras.add(buildDisplay(level, PackedPos.x(packed), PackedPos.y(packed), PackedPos.z(packed),
-                    pathColor(true, false), 1.3f));
-            total++;
+        try {
+            Object level = Nms.levelOf(world);
+            Set<Long> shownPositions = new HashSet<>();
+            Set<Integer> pathNodes = new HashSet<>(path);
+            int total = 0;
+            for (int node : path) {
+                if (total >= MAX_DISPLAYS) break;
+                long packed = network.position(node);
+                shownPositions.add(packed);
+                boolean destination = destinationSinks.contains(node);
+                steps.add(buildDisplay(level, PackedPos.x(packed), PackedPos.y(packed), PackedPos.z(packed),
+                        pathColor(destination, false), destination ? 1.15f : 1.08f));
+                total++;
+            }
+            for (int node : blockedNodes) {
+                if (total >= MAX_DISPLAYS) break;
+                if (pathNodes.contains(node)) continue;
+                long packed = network.position(node);
+                if (!shownPositions.add(packed)) continue;
+                extras.add(buildDisplay(level, PackedPos.x(packed), PackedPos.y(packed), PackedPos.z(packed),
+                        pathColor(false, true), 1.08f));
+                total++;
+            }
+            for (long packed : destinationBlocks) {
+                if (total >= MAX_DISPLAYS) break;
+                if (!shownPositions.add(packed)) continue;
+                extras.add(buildDisplay(level, PackedPos.x(packed), PackedPos.y(packed), PackedPos.z(packed),
+                        pathColor(true, false), 1.3f));
+                total++;
+            }
+        } catch (RuntimeException e) {
+            // No task scheduled yet: unstrand the session instead of leaking it in active.
+            active.remove(viewer.getUniqueId(), session);
+            throw e;
         }
         UUID viewerId = viewer.getUniqueId();
         BukkitTask[] taskRef = new BukkitTask[1];
         int[] step = {0};
         taskRef[0] = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
-            if (active.get(viewerId) != session || !viewer.isOnline()) {
-                drop(viewerId);
-                return;
-            }
-            if (step[0] < steps.size()) {
-                show(viewer, session, steps.get(step[0]++));
-            } else {
-                for (FakeDisplay extra : extras) show(viewer, session, extra);
+            try {
+                if (active.get(viewerId) != session) {
+                    // Superseded/cleared: the current session (if any) owns the map entry.
+                    if (taskRef[0] != null) taskRef[0].cancel();
+                    return;
+                }
+                if (!viewer.isOnline()) {
+                    drop(viewerId);
+                    return;
+                }
+                if (step[0] < steps.size()) {
+                    show(viewer, session, steps.get(step[0]++));
+                } else {
+                    for (FakeDisplay extra : extras) show(viewer, session, extra);
+                    if (taskRef[0] != null) taskRef[0].cancel();
+                    session.animation = null;
+                }
+            } catch (RuntimeException e) {
+                // Stop instead of retrying next tick (would re-send already-shown extras).
                 if (taskRef[0] != null) taskRef[0].cancel();
                 session.animation = null;
+                throw e;
             }
         }, 1L, 3L);
         session.animation = taskRef[0];
