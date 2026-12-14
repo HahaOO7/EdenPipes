@@ -308,7 +308,7 @@ final class Scenarios {
             f.setFacing(0, 0, 0, Material.STICKY_PISTON, BlockFace.WEST);
             f.set(0, 1, 0, Material.GLASS);
             f.setFacing(0, 2, 0, Material.PISTON, BlockFace.EAST);
-            f.pipeWallSign(0, 2, 0, BlockFace.WEST, "stone", "");
+            f.pipeWallSign();
             f.set(-1, 3, 0, Material.GLASS);
             f.setFacing(-2, 3, 0, Material.PISTON, BlockFace.WEST);
             f.set(-3, 3, 0, Material.CHEST);

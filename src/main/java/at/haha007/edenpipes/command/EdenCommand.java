@@ -271,10 +271,6 @@ public final class EdenCommand {
                 destBlocks, new LinkedHashSet<>(traced.result().blockedNodes()));
     }
 
-    private static Block blockAt(World world, long packed) {
-        return world.getBlockAt(PackedPos.x(packed), PackedPos.y(packed), PackedPos.z(packed));
-    }
-
     private void render(CommandSender sender, Block explicit) {
         if (!sender.hasPermission("edenpipes.render")) {
             sender.sendMessage(part("You do not have permission to render network outlines (edenpipes.render).", NamedTextColor.RED));

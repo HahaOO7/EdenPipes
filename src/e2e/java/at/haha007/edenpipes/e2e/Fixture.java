@@ -90,16 +90,15 @@ final class Fixture {
         sign.update(true, false);
     }
 
-    /** Wall [Pipe] sign on the `dir` side of the piston at the offset, facing `dir`
-     * (backing block = the piston; SignCache rule). */
-    void pipeWallSign(int pistonDx, int pistonDy, int pistonDz, BlockFace dir, String include, String exclude) {
-        Block signBlock = setFacing(pistonDx + dir.getModX(), pistonDy + dir.getModY(), pistonDz + dir.getModZ(),
-                Material.OAK_WALL_SIGN, dir);
+    /** Wall [Pipe] sign (include stone) on the west side of the gate piston at
+     * (0,2,0), facing west (backing block = the piston; SignCache rule). */
+    void pipeWallSign() {
+        Block signBlock = setFacing(-1, 2, 0, Material.OAK_WALL_SIGN, BlockFace.WEST);
         if (!(signBlock.getState() instanceof Sign sign)) throw new IllegalStateException("no sign at " + signBlock.getLocation());
         var front = sign.getSide(Side.FRONT);
         front.line(1, Component.text("[Pipe]"));
-        front.line(2, Component.text(include == null ? "" : include));
-        front.line(3, Component.text(exclude == null ? "" : exclude));
+        front.line(2, Component.text("stone"));
+        front.line(3, Component.text(""));
         sign.update(true, false);
     }
 
