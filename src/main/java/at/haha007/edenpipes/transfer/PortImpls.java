@@ -128,11 +128,13 @@ final class PortImpls {
 
     static class Generic implements InventoryPort {
         @Override public boolean matches(Block block) {
-            return block.getState() instanceof Container
-                    && !(block.getState() instanceof Furnace)
-                    && !(block.getState() instanceof Crafter)
-                    && !(block.getState() instanceof Dropper)
-                    && !(block.getState() instanceof BrewingStand);
+            // One snapshot: getState() codec-copies the block entity on every call.
+            var state = block.getState();
+            return state instanceof Container
+                    && !(state instanceof Furnace)
+                    && !(state instanceof Crafter)
+                    && !(state instanceof Dropper)
+                    && !(state instanceof BrewingStand);
         }
         @Override public List<ItemStack> take(Block facing, PipeFilter filter, boolean oneStack) {
             if (!(facing.getState() instanceof Container c)) return List.of();
