@@ -49,7 +49,7 @@ public final class EdenPipesPlugin extends JavaPlugin {
 
         getServer().getPluginManager().registerEvents(
                 new PipeListeners(engine, index, signCache, () -> config), this);
-        renderer = new NetworkRenderer(this);
+        renderer = new NetworkRenderer(this, () -> config);
         getServer().getPluginManager().registerEvents(renderer, this);
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event ->
                 event.registrar().register(new EdenCommand(this).build(),

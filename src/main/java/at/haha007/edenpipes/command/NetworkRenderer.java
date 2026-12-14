@@ -1,5 +1,6 @@
 package at.haha007.edenpipes.command;
 
+import at.haha007.edenpipes.config.EdenConfig;
 import at.haha007.edenpipes.index.PackedPos;
 import at.haha007.edenpipes.topology.Network;
 import at.haha007.edenpipes.topology.TubeClassifier;
@@ -32,6 +33,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 /**
  * Debug network outlines (§1.5): one glowing glass BlockDisplay per network
@@ -48,8 +50,11 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public final class NetworkRenderer implements Listener {
 
-    /** Hard cap so a huge network cannot flood a client with fake entities. */
-    static final int MAX_DISPLAYS = 1024;
+    private final Supplier<EdenConfig> config;
+
+    private int maxDisplays() {
+        return config.get().maxDisplays();
+    }
 
     private static final float SCALE = 1.02f;
 
@@ -59,8 +64,9 @@ public final class NetworkRenderer implements Listener {
     private final Plugin plugin;
     private final Map<UUID, Session> active = new ConcurrentHashMap<>();
 
-    public NetworkRenderer(Plugin plugin) {
+    public NetworkRenderer(Plugin plugin, Supplier<EdenConfig> config) {
         this.plugin = plugin;
+        this.config = config;
     }
 
     /** One player's in-flight render: packets built, and ids actually sent to that client. */
@@ -84,7 +90,7 @@ public final class NetworkRenderer implements Listener {
         active.put(viewer.getUniqueId(), session);
         try {
             Object level = Nms.levelOf(world);
-            int count = Math.min(network.size(), MAX_DISPLAYS);
+            int count = Math.min(network.size(), maxDisplays());
             for (int i = 0; i < count; i++) {
                 long packed = network.position(i);
                 int x = PackedPos.x(packed), y = PackedPos.y(packed), z = PackedPos.z(packed);
@@ -201,8 +207,9 @@ public final class NetworkRenderer implements Listener {
             Set<Long> shownPositions = new HashSet<>();
             Set<Integer> pathNodes = new HashSet<>(path);
             int total = 0;
+            int maxDisplays = maxDisplays();
             for (int node : path) {
-                if (total >= MAX_DISPLAYS) break;
+                if (total >= maxDisplays) break;
                 long packed = network.position(node);
                 shownPositions.add(packed);
                 boolean destination = destinationSinks.contains(node);
@@ -211,7 +218,7 @@ public final class NetworkRenderer implements Listener {
                 total++;
             }
             for (int node : blockedNodes) {
-                if (total >= MAX_DISPLAYS) break;
+                if (total >= maxDisplays) break;
                 if (pathNodes.contains(node)) continue;
                 long packed = network.position(node);
                 if (!shownPositions.add(packed)) continue;
@@ -220,7 +227,7 @@ public final class NetworkRenderer implements Listener {
                 total++;
             }
             for (long packed : destinationBlocks) {
-                if (total >= MAX_DISPLAYS) break;
+                if (total >= maxDisplays) break;
                 if (!shownPositions.add(packed)) continue;
                 extras.add(buildDisplay(level, PackedPos.x(packed), PackedPos.y(packed), PackedPos.z(packed),
                         pathColor(true, false), 1.3f));

@@ -297,7 +297,7 @@ public final class EdenCommand {
         int spawned = renderer.render(player, block.getWorld(), network);
         sender.sendMessage(msg(part("Render: ", NamedTextColor.YELLOW), part(spawned, NamedTextColor.WHITE), part(" outlines for network of ", NamedTextColor.YELLOW), part(network.size(), NamedTextColor.WHITE), part(" nodes", NamedTextColor.YELLOW), part(" (run render again to clear)", NamedTextColor.GRAY)));
         if (spawned < network.size()) {
-            sender.sendMessage(msg(part("Truncated at ", NamedTextColor.RED), part(NetworkRenderer.MAX_DISPLAYS, NamedTextColor.RED), part(" displays.", NamedTextColor.RED)));
+            sender.sendMessage(msg(part("Truncated at ", NamedTextColor.RED), part(plugin.edenConfig().maxDisplays(), NamedTextColor.RED), part(" displays.", NamedTextColor.RED)));
         }
         sender.sendMessage(msg(part("■ source  ", NamedTextColor.GREEN), part("■ sink piston  ", NamedTextColor.BLUE), part("■ sink dropper  ", NamedTextColor.AQUA), part("■ gate piston  ", NamedTextColor.GOLD), part("■ sign-filtered  ", NamedTextColor.RED), part("■ sticky piston  ", NamedTextColor.LIGHT_PURPLE), part("■ glass  ", NamedTextColor.WHITE), part("■ stained glass = its dye colour", NamedTextColor.GRAY)));
     }

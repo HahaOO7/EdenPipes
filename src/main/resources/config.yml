@@ -7,6 +7,7 @@ limits:                   # performance caps, all configurable
   max-items-per-tick: 4096
   tick-budget-ms: 5.0
   max-network-blocks: 4096
+  max-displays: 1024      # cap on debug-render fake display entities sent to one client
 compat:
   craftbook-permissions: true
 # Filter variables live in variables.yml, not here.
