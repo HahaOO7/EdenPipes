@@ -4,7 +4,6 @@ import at.haha007.edenpipes.EdenPipesPlugin;
 import at.haha007.edenpipes.filter.PipeFilter;
 import at.haha007.edenpipes.index.PackedPos;
 import at.haha007.edenpipes.topology.Network;
-import at.haha007.edenpipes.transfer.RouteTracer;
 import at.haha007.edenpipes.topology.TubeClassifier;
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
@@ -263,70 +262,13 @@ public final class EdenCommand {
             sender.sendMessage(msg(part("Source ", NamedTextColor.RED), part(pos(block), NamedTextColor.RED), part(" is not part of this network.", NamedTextColor.RED)));
             return;
         }
-        printTrace(sender, block.getWorld(), network, sourcePacked, probe, traced);
         var destBlocks = new ArrayList<Long>();
         for (long destPacked : traced.destinationBySink().values()) {
             if (!destBlocks.contains(destPacked)) destBlocks.add(destPacked);
         }
-        int spawned = plugin.renderer().renderPath(player, block.getWorld(), network,
+        plugin.renderer().renderPath(player, block.getWorld(), network,
                 traced.result().primaryPath(), traced.result().destinationSinks(),
                 destBlocks, new LinkedHashSet<>(traced.result().blockedNodes()));
-        sender.sendMessage(msg(part("Path render: ", NamedTextColor.YELLOW), part(spawned, NamedTextColor.WHITE), part(" highlights", NamedTextColor.YELLOW), part(" (run render again to clear)", NamedTextColor.GRAY)));
-        if (spawned >= NetworkRenderer.MAX_DISPLAYS) {
-            sender.sendMessage(msg(part("Truncated at ", NamedTextColor.RED), part(NetworkRenderer.MAX_DISPLAYS, NamedTextColor.RED), part(" displays.", NamedTextColor.RED)));
-        }
-    }
-
-    private void printTrace(CommandSender sender, World world, Network network, long sourcePacked,
-                            ItemStack probe, RouteTracer.TracedRoute traced) {
-        var result = traced.result();
-        sender.sendMessage(msg(part("Simulated ", NamedTextColor.YELLOW), part(probe.getType(), NamedTextColor.WHITE), part(" x", NamedTextColor.WHITE), part(probe.getAmount(), NamedTextColor.WHITE), part(" ", NamedTextColor.WHITE), part("from source ", NamedTextColor.YELLOW), part(packedPos(sourcePacked, world), NamedTextColor.WHITE)));
-        if (traced.requireSignBlocked()) {
-            sender.sendMessage(part("Source has no [Pipe] sign and require-sign is on — a real pulse would not fire.", NamedTextColor.RED));
-        }
-        for (var delivery : result.deliveries()) {
-            Block sinkBlock = blockAt(world, network.position(delivery.sinkNode()));
-            long destPacked = traced.destinationBySink()
-                    .getOrDefault(delivery.sinkNode(), network.position(delivery.sinkNode()));
-            Block destBlock = blockAt(world, destPacked);
-            Component into = network.sinkKind(delivery.sinkNode()) == Network.SinkKind.DROPPER
-                    ? part("ejects from dropper", NamedTextColor.GREEN)
-                    : msg(part("into ", NamedTextColor.GREEN), part(destBlock.getType(), NamedTextColor.WHITE));
-            sender.sendMessage(msg(part("→ ", NamedTextColor.GREEN), part(sinkBlock.getType(), NamedTextColor.WHITE), part(" ", NamedTextColor.WHITE), part("@", NamedTextColor.GREEN), part(packedPos(network.position(delivery.sinkNode()), world), NamedTextColor.GREEN), part(" ", NamedTextColor.GREEN), into, part(" ", NamedTextColor.GREEN), part("@", NamedTextColor.GREEN), part(packedPos(destPacked, world), NamedTextColor.GREEN), part(" +", NamedTextColor.GREEN), part(delivery.accepted(), NamedTextColor.WHITE), part(" ", NamedTextColor.WHITE), part("(remaining ", NamedTextColor.GRAY), part(delivery.remainingAfter(), NamedTextColor.GRAY), part(", path ", NamedTextColor.GRAY), part(delivery.path().size(), NamedTextColor.GRAY), part(" hops)", NamedTextColor.GRAY)));
-        }
-        for (var rejection : result.rejections()) {
-            String at = packedPos(network.position(rejection.node()), world);
-            switch (rejection.reason()) {
-                case SOURCE_FILTER -> {
-                    if (!traced.requireSignBlocked()) {
-                        sender.sendMessage(part("Rejected by the source sign filter — it would never leave the source.", NamedTextColor.RED));
-                    }
-                }
-                case GATE_FILTER -> sender.sendMessage(msg(part("✗ gate piston @", NamedTextColor.RED), part(at, NamedTextColor.RED), part(" ", NamedTextColor.RED), part("would block this item (sign filter)", NamedTextColor.RED)));
-                case SINK_FILTER -> sender.sendMessage(msg(part("✗ sink piston @", NamedTextColor.RED), part(at, NamedTextColor.RED), part(" ", NamedTextColor.RED), part("sign filter rejects this item", NamedTextColor.RED)));
-                case SINK_FULL -> sender.sendMessage(msg(part("○ sink @", NamedTextColor.GRAY), part(at, NamedTextColor.GRAY), part(" ", NamedTextColor.GRAY), part("is full (0 accepted)", NamedTextColor.GRAY)));
-                case SINK_UNAVAILABLE -> sender.sendMessage(msg(part("✗ sink @", NamedTextColor.RED), part(at, NamedTextColor.RED), part(" ", NamedTextColor.RED), part("no longer a valid destination", NamedTextColor.RED)));
-            }
-        }
-        if (result.delivered() == 0) {
-            sender.sendMessage(msg(part("No delivery: all ", NamedTextColor.RED), part(result.remainder(), NamedTextColor.WHITE), part(" would return to the source inventory.", NamedTextColor.RED)));
-        } else if (result.remainder() > 0) {
-            sender.sendMessage(msg(part("Split delivery: ", NamedTextColor.YELLOW), part(result.delivered(), NamedTextColor.WHITE), part(" delivered, ", NamedTextColor.YELLOW), part(result.remainder(), NamedTextColor.WHITE), part(" returns to the source.", NamedTextColor.YELLOW)));
-        } else {
-            sender.sendMessage(msg(part("Fully delivered: ", NamedTextColor.GREEN), part(result.delivered(), NamedTextColor.WHITE), part(" to destination.", NamedTextColor.GREEN)));
-        }
-        if (result.truncated()) {
-            sender.sendMessage(part("Network exceeds the size cap — simulation covers the partial graph only.", NamedTextColor.GOLD));
-        }
-        for (long assumedDest : traced.assumedDestinations()) {
-            sender.sendMessage(msg(part("Custom inventory port at ", NamedTextColor.GOLD), part("@", NamedTextColor.WHITE), part(packedPos(assumedDest, world), NamedTextColor.WHITE), part(" — capacity unknown, assumed to accept.", NamedTextColor.GOLD)));
-        }
-        sender.sendMessage(msg(part("Snapshot simulation from current inventories; API event handlers are not fired. ", NamedTextColor.GRAY), part("■ ", NamedTextColor.WHITE), part("yellow = route, ", NamedTextColor.YELLOW), part("■ ", NamedTextColor.LIGHT_PURPLE), part("magenta = destination, ", NamedTextColor.YELLOW), part("■ ", NamedTextColor.RED), part("red = blocked", NamedTextColor.YELLOW)));
-    }
-
-    private static String packedPos(long packed, World world) {
-        return PackedPos.x(packed) + "," + PackedPos.y(packed) + "," + PackedPos.z(packed)
-                + " (" + world.getName() + ")";
     }
 
     private static Block blockAt(World world, long packed) {
