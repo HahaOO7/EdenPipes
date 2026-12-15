@@ -1,13 +1,43 @@
+# EdenPipes configuration.
+# The values shown are the defaults; missing keys fall back to them.
+# Apply changes with /edenpipes reload or by restarting the server.
+
 pipes:
+  # true:  each pulse takes exactly one full stack from the source inventory.
+  # false: each pulse takes all stacks matching the source filter at once.
   stack-per-move: true
+  # true:  a source sticky piston needs a [Pipe] sign; pulses from a source
+  #        without one do nothing.
+  # false: unsigned sources pass all items (a sign, if present, still filters).
   require-sign: false
-  traverse-unloaded-chunks: false   # false: never load chunks during traversal; true: load on demand (CraftBook behaviour)
-limits:                   # performance caps, all configurable
+  # true:  network traversal loads unloaded chunks on demand (CraftBook behaviour).
+  # false: traversal stops at unloaded chunks; the network is rebuilt across
+  #        them once they load.
+  traverse-unloaded-chunks: false
+
+limits: # Performance caps; all of them defer work to later ticks instead of dropping it.
+  # Maximum number of pulses started per tick. Excess pulses are queued
+  # (coalesced per source piston) and run on following ticks. Minimum: 1.
   max-pulses-per-tick: 64
+  # Maximum number of items moved per tick before new pulses are deferred
+  # to later ticks. Minimum: 1.
   max-items-per-tick: 4096
-  tick-budget-ms: 5.0
+  # Tick time budget in milliseconds: the deadline for starting pulses and
+  # for building networks. Work that hits the deadline is deferred or
+  # aborted and retried on a later tick.
+  tick-budget-ms: 30.0
+  # Maximum number of blocks in a single pipe network. Bigger networks fall
+  # back to a bounded walk truncated at this many blocks, so sinks beyond
+  # that frontier cannot be reached. Minimum: 16.
   max-network-blocks: 4096
-  max-displays: 1024      # cap on debug-render fake display entities sent to one client
+  # Maximum number of fake display entities sent to one player by the
+  # /edenpipes render debug view. Minimum: 1.
+  max-displays: 1024
+
 compat:
+  # true:  players holding CraftBook's craftbook.circuits.pipes permission
+  #        may create [Pipe] signs, in addition to edenpipes.sign.
+  # false: only edenpipes.sign allows creating [Pipe] signs.
   craftbook-permissions: true
+
 # Filter variables live in variables.yml, not here.
