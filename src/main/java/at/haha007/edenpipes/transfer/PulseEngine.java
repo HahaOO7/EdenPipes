@@ -291,6 +291,7 @@ public final class PulseEngine {
             }
         }
 
+        if (takenCount == 0 && initialAmount == 0) pulsesThisTick--;
         lastOutcomes.put(ref, new Outcome(takenCount, delivered, returnAll.size() - dropped, dropped,
                 fallback ? "fallback walk" : "indexed"));
         if (initialAmount > 0) {
@@ -311,6 +312,7 @@ public final class PulseEngine {
         int sourceIdx = network.indexOf(sourcePacked);
         if (sourceIdx < 0) return new ArrayList<>(travelling);
 
+        if (travelling.isEmpty()) return allLeftovers;
         if (!network.hasGates()) {
             List<Integer> sinkOrder = bfsSinkOrder(network, sourceIdx);
             for (ItemStack stack : travelling) {
