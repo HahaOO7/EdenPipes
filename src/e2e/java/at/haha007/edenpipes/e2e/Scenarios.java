@@ -3,16 +3,21 @@ package at.haha007.edenpipes.e2e;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.JukeboxPlayable;
 import io.papermc.paper.datacomponent.item.PotionContents;
+import io.papermc.paper.event.server.ServerResourcesReloadedEvent;
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
 import io.papermc.paper.registry.keys.JukeboxSongKeys;
+import org.bukkit.Bukkit;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.Crafter;
 import org.bukkit.block.Jukebox;
 import org.bukkit.entity.Item;
+import org.bukkit.inventory.BrewingRecipe;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.RecipeChoice;
 import org.bukkit.potion.PotionType;
 
 import java.util.ArrayList;
@@ -654,12 +659,38 @@ final class Scenarios {
 
         out.add(scenario("brewingSinkRejectsNonBrewingItem", f -> {
             Block[] p = straightWith(f, Material.CHEST, Material.BREWING_STAND, Material.GLASS);
-            f.fill(p[0], 0, Fixture.stack(Material.STONE, 5));
+            f.fill(p[0], 0, Fixture.stack(Material.DIRT, 5));
             f.pulseAt(2);
         }, (f, c) -> {
             Block dst = f.at(3, 0, 0), src = f.at(-1, 0, 0);
-            c.that(f.isEmpty(dst), "dst empty, stone accepted nowhere " + f.describe(dst));
-            c.eq(5, f.count(src, Material.STONE), "stone returned to src " + f.describe(src));
+            c.that(f.isEmpty(dst), "dst empty, dirt accepted nowhere " + f.describe(dst));
+            c.eq(5, f.count(src, Material.DIRT), "dirt returned to src " + f.describe(src));
+        }));
+
+        out.add(scenario("brewingSinkPicksUpRecipeRegisteredAfterCacheWarm", f -> {
+            Block[] p = straightWith(f, Material.CHEST, Material.BREWING_STAND, Material.GLASS);
+            Block stand = p[1];
+            // Warm the reagent cache with a vanilla ingredient (pulse at tick 2).
+            f.fill(p[0], 0, Fixture.stack(Material.NETHER_WART, 3));
+            f.pulseAt(2);
+            // Mid-run: register a custom mix, then fire the reload event plugins use to
+            // re-register recipes - EdenPipes must drop and rebuild its cache.
+            f.timeline.put(5, () -> {
+                Bukkit.addRecipe(new BrewingRecipe(NamespacedKey.fromString("edenpipes_e2e:dirt_brew"),
+                        new ItemStack(Material.POTION),
+                        new RecipeChoice.MaterialChoice(Material.POTION),
+                        new RecipeChoice.MaterialChoice(Material.DIRT)));
+                Bukkit.getPluginManager().callEvent(
+                        new ServerResourcesReloadedEvent(ServerResourcesReloadedEvent.Cause.PLUGIN));
+                f.fill(stand, 3, null);
+                f.fill(p[0], 0, Fixture.stack(Material.DIRT, 5));
+            });
+            f.pulseAt(7);
+        }, (f, c) -> {
+            Bukkit.removeRecipe(NamespacedKey.fromString("edenpipes_e2e:dirt_brew"));
+            Block dst = f.at(3, 0, 0);
+            c.eq(5, f.slotCount(dst, 3, Material.DIRT), "late-registered dirt in ingredient slot " + f.describe(dst));
+            c.eq(0, f.slotCount(dst, 3, Material.NETHER_WART), "wart cleared before second pulse " + f.describe(dst));
         }));
 
         out.add(scenario("brewingSourceTakesBottlesOnly", f -> {

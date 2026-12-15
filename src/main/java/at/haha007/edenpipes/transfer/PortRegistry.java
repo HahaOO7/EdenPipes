@@ -1,5 +1,6 @@
 package at.haha007.edenpipes.transfer;
 
+import io.papermc.paper.event.server.ServerResourcesReloadedEvent;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.block.BrewingStand;
@@ -8,6 +9,9 @@ import org.bukkit.block.Crafter;
 import org.bukkit.block.Dropper;
 import org.bukkit.block.Furnace;
 import org.bukkit.block.Jukebox;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
 
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -15,7 +19,15 @@ import java.util.List;
 import java.util.Set;
 
 /** Port selection (§3.3): externally registered ports first, then vanilla specifics, then Generic. */
-public final class PortRegistry {
+public final class PortRegistry implements Listener {
+
+    /** Resource reload may have (re)registered recipes (plugins re-register theirs
+     * in earlier-priority handlers on this event): drop recipe-derived caches at
+     * MONITOR so the next put rebuilds them from the current recipe set. */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onResourcesReloaded(ServerResourcesReloadedEvent event) {
+        PortImpls.invalidateRecipeCaches();
+    }
 
     private final List<InventoryPort> custom = new ArrayList<>();
     private final InventoryPort furnace = new PortImpls.FurnacePort();

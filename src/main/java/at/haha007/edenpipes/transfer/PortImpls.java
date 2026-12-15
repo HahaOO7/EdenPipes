@@ -10,18 +10,10 @@ import io.papermc.paper.registry.keys.DataComponentTypeKeys;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
-import org.bukkit.block.Block;
-import org.bukkit.block.BlockState;
-import org.bukkit.block.BlastFurnace;
-import org.bukkit.block.BrewingStand;
-import org.bukkit.block.Container;
-import org.bukkit.block.Crafter;
-import org.bukkit.block.Dropper;
-import org.bukkit.block.Furnace;
-import org.bukkit.block.Jukebox;
-import org.bukkit.block.Smoker;
+import org.bukkit.block.*;
 import org.bukkit.block.data.Directional;
 import org.bukkit.inventory.BlastingRecipe;
+import org.bukkit.inventory.BrewingRecipe;
 import org.bukkit.inventory.CookingRecipe;
 import org.bukkit.inventory.FurnaceRecipe;
 import org.bukkit.inventory.Inventory;
@@ -126,6 +118,29 @@ final class PortImpls {
         return slots;
     }
 
+    /** Materials a RecipeChoice can match; predicate/item-type choices probed once at recipe load. */
+    static void addChoiceMaterials(Set<Material> out, RecipeChoice choice) {
+        if (choice instanceof RecipeChoice.MaterialChoice mc) {
+            out.addAll(mc.getChoices());
+        } else if (choice instanceof RecipeChoice.ExactChoice ec) {
+            for (ItemStack s : ec.getChoices()) out.add(s.getType());
+        } else {
+            // ItemTypeChoice/PredicateChoice: probe once at recipe load.
+            for (Material m : Material.values()) {
+                if (m.isAir() || m.isLegacy()) continue;
+                if (choice.test(new ItemStack(m))) out.add(m);
+            }
+        }
+    }
+
+    /** Drops recipe-derived ingredient caches; rebuilt lazily on next put. */
+    static void invalidateRecipeCaches() {
+        FurnacePort.furnaceInputs = null;
+        FurnacePort.blastInputs = null;
+        FurnacePort.smokerInputs = null;
+        BrewingStandPort.reagents = null;
+    }
+
     static class Generic implements InventoryPort {
         @Override public boolean matches(Block block) {
             // One snapshot: getState() codec-copies the block entity on every call.
@@ -148,7 +163,7 @@ final class PortImpls {
 
     static class FurnacePort implements InventoryPort {
         // Recipe-derived ingredient sets per subtype, built lazily on the main
-        // thread; datapack recipes added afterwards are not picked up.
+        // thread and dropped on resource reload (see PortRegistry).
         // Fuel-ness is component-based (see isCookingFuel).
         private static Set<Material> furnaceInputs;
         private static Set<Material> blastInputs;
@@ -173,18 +188,7 @@ final class PortImpls {
             while (it.hasNext()) {
                 Recipe recipe = it.next();
                 if (!recipeClass.isInstance(recipe)) continue;
-                var choice = ((CookingRecipe<?>) recipe).getInputChoice();
-                if (choice instanceof RecipeChoice.MaterialChoice mc) {
-                    out.addAll(mc.getChoices());
-                } else if (choice instanceof RecipeChoice.ExactChoice ec) {
-                    for (ItemStack s : ec.getChoices()) out.add(s.getType());
-                } else {
-                    // ItemTypeChoice/PredicateChoice: probe once at recipe load.
-                    for (Material m : Material.values()) {
-                        if (m.isAir() || m.isLegacy()) continue;
-                        if (choice.test(new ItemStack(m))) out.add(m);
-                    }
-                }
+                addChoiceMaterials(out, ((CookingRecipe<?>) recipe).getInputChoice());
             }
             return out;
         }
@@ -244,16 +248,25 @@ final class PortImpls {
             return stack.getType() == Material.GLASS_BOTTLE
                     || stack.hasData(DataComponentTypes.POTION_CONTENTS);
         }
-        // Vanilla BREWING_REAGENTS property set, at Material granularity.
-        // BLAZE_POWDER included: fuel-first routing, reagent on overflow.
-        private static final Set<Material> REAGENTS = Set.of(
-                Material.BLAZE_POWDER,
-                Material.NETHER_WART, Material.SUGAR, Material.SPIDER_EYE,
-                Material.FERMENTED_SPIDER_EYE, Material.REDSTONE, Material.GLOWSTONE_DUST,
-                Material.GUNPOWDER, Material.GHAST_TEAR, Material.MAGMA_CREAM,
-                Material.RABBIT_FOOT, Material.GLISTERING_MELON_SLICE, Material.GOLDEN_CARROT,
-                Material.PUFFERFISH, Material.PHANTOM_MEMBRANE, Material.TURTLE_SCUTE,
-                Material.DRAGON_BREATH);
+        // Ingredient materials of registered brewing recipes, at Material
+        // granularity (mirrors vanilla BREWING_REAGENTS, incl. BLAZE_POWDER as
+        // the Strength ingredient). Built lazily on the main thread and
+        // dropped on resource reload (see PortRegistry).
+        private static Set<Material> reagents;
+
+        private static Set<Material> reagents() {
+            if (reagents == null) {
+                Set<Material> out = EnumSet.noneOf(Material.class);
+                Iterator<Recipe> it = Bukkit.recipeIterator();
+                while (it.hasNext()) {
+                    if (it.next() instanceof BrewingRecipe br) {
+                        addChoiceMaterials(out, br.getIngredient());
+                    }
+                }
+                reagents = out;
+            }
+            return reagents;
+        }
 
         @Override public boolean matches(Block block) {
             return block.getState() instanceof BrewingStand;
@@ -267,6 +280,7 @@ final class PortImpls {
         @Override public List<ItemStack> put(Block facing, List<ItemStack> stacks) {
             if (!(facing.getState() instanceof BrewingStand b)) return new ArrayList<>(stacks);
             var inv = b.getInventory();
+            var reagentSet = reagents();
             List<ItemStack> leftovers = new ArrayList<>();
             for (ItemStack stack : stacks) {
                 List<ItemStack> rest;
@@ -274,12 +288,12 @@ final class PortImpls {
                 if (isBrewingFuel(stack)) {
                     // Fuel first; overflow may serve as a reagent (slot 3).
                     rest = mergeInto(inv, List.of(stack), slot -> slot == 4);
-                    if (!rest.isEmpty() && REAGENTS.contains(type)) {
+                    if (!rest.isEmpty() && reagentSet.contains(type)) {
                         rest = mergeInto(inv, rest, slot -> slot == 3);
                     }
                 } else if (isBottleInput(stack)) {
                     rest = mergeInto(inv, List.of(stack), slot -> slot <= 2);
-                } else if (REAGENTS.contains(type)) {
+                } else if (reagentSet.contains(type)) {
                     rest = mergeInto(inv, List.of(stack), slot -> slot == 3);
                 } else {
                     rest = List.of(stack);
@@ -339,7 +353,7 @@ final class PortImpls {
             List<ItemStack> leftovers = mergeInto(inv, stacks, _ -> true);
 
             // Eject merged stacks: one item entity per stack (§1.7.1, §3.4).
-            var facingDir = facing.getBlockData() instanceof Directional dir ? dir.getFacing() : org.bukkit.block.BlockFace.NORTH;
+            var facingDir = facing.getBlockData() instanceof Directional dir ? dir.getFacing() : BlockFace.NORTH;
             Location dropAt = facing.getLocation().add(0.5, 0.5, 0.5)
                     .add(facingDir.getModX() * 0.6, facingDir.getModY() * 0.6, facingDir.getModZ() * 0.6);
             for (int slot = 0; slot < inv.getSize(); slot++) {
@@ -437,12 +451,12 @@ final class PortImpls {
                 int a = mergeVirtual(vinv, withAmount(probe, remaining), slot -> slot == 4);
                 accepted += a;
                 remaining -= a;
-                if (remaining > 0 && BrewingStandPort.REAGENTS.contains(probe.getType())) {
+                if (remaining > 0 && BrewingStandPort.reagents().contains(probe.getType())) {
                     accepted += mergeVirtual(vinv, withAmount(probe, remaining), slot -> slot == 3);
                 }
             } else if (BrewingStandPort.isBottleInput(probe)) {
                 accepted = mergeVirtual(vinv, probe, slot -> slot <= 2);
-            } else if (BrewingStandPort.REAGENTS.contains(probe.getType())) {
+            } else if (BrewingStandPort.reagents().contains(probe.getType())) {
                 accepted = mergeVirtual(vinv, probe, slot -> slot == 3);
             }
             return accepted;

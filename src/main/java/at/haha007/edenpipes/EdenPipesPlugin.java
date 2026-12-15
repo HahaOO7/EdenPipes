@@ -49,6 +49,7 @@ public final class EdenPipesPlugin extends JavaPlugin {
 
         getServer().getPluginManager().registerEvents(
                 new PipeListeners(engine, index, signCache, () -> config), this);
+        getServer().getPluginManager().registerEvents(ports, this);
         renderer = new NetworkRenderer(this, () -> config);
         getServer().getPluginManager().registerEvents(renderer, this);
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event ->
