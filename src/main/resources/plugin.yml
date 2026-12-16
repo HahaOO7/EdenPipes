@@ -4,6 +4,7 @@ version: '${version}'
 main: at.haha007.edenpipes.EdenPipesPlugin
 api-version: '26.3'
 load: POSTWORLD
+softdepend: [CraftBook]
 
 authors: [ Haha007 ]
 
