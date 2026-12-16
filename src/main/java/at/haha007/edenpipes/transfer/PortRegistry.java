@@ -1,14 +1,15 @@
 package at.haha007.edenpipes.transfer;
 
 import io.papermc.paper.event.server.ServerResourcesReloadedEvent;
+import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BrewingStandBlockEntity;
+import net.minecraft.world.level.block.entity.CrafterBlockEntity;
+import net.minecraft.world.level.block.entity.DropperBlockEntity;
+import net.minecraft.world.level.block.entity.JukeboxBlockEntity;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
-import org.bukkit.block.BrewingStand;
-import org.bukkit.block.Container;
-import org.bukkit.block.Crafter;
-import org.bukkit.block.Dropper;
-import org.bukkit.block.Furnace;
-import org.bukkit.block.Jukebox;
+import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -38,11 +39,8 @@ public final class PortRegistry implements Listener {
     private final InventoryPort generic = new PortImpls.Generic();
 
     // Vanilla Generic containers, by Material. Dispatching on Material avoids
-    // Block.getState() entirely: on this API getState() snapshots the block
-    // entity (codec-copies its NBT, e.g. a shulker box's contents), which made
-    // select() the pulse hot path when every port's matches() re-snapshotted.
-    // Anything not listed here falls through to the shared-snapshot path below,
-    // so an unlisted container type stays correct, just slower.
+    // block-entity snapshotting entirely. Anything not listed here falls through
+    // to a native block-entity type check below.
     private static final Set<Material> GENERIC_CONTAINERS = genericContainers();
 
     private static Set<Material> genericContainers() {
@@ -70,7 +68,7 @@ public final class PortRegistry implements Listener {
         for (InventoryPort port : custom) {
             try { if (port.matches(block)) return port; } catch (RuntimeException ignored) { /* fall through */ }
         }
-        // Vanilla builtin types are 1:1 Material -> BlockState class: no snapshot needed.
+        // Vanilla builtin types are 1:1 Material -> port: no snapshot/block-entity lookup needed.
         Material type = block.getType();
         InventoryPort byMaterial = switch (type) {
             case FURNACE, BLAST_FURNACE, SMOKER -> furnace;
@@ -81,18 +79,20 @@ public final class PortRegistry implements Listener {
             default -> GENERIC_CONTAINERS.contains(type) ? generic : null;
         };
         if (byMaterial != null) return byMaterial;
-        // Known non-container the fallback would only snapshot to reject.
+        // Known non-container the fallback would only reject.
         if (type == Material.MOVING_PISTON) return null;
-        // Fallback for container types not enumerated above: one shared snapshot
-        // instead of one per port (previously ~10 getState() calls per select).
-        var state = block.getState();
-        return switch (state) {
-            case Furnace ignored -> furnace;
-            case Crafter ignored -> crafter;
-            case Jukebox ignored -> jukebox;
-            case Dropper ignored -> dropper;
-            case BrewingStand ignored -> brewingStand;
-            case Container ignored -> generic;
+        // Fallback for container types not enumerated above: native block-entity type check
+        // (no Bukkit state snapshot / NBT copy).
+        BlockEntity be = ((CraftWorld) block.getWorld()).getHandle()
+                .getBlockEntity(new net.minecraft.core.BlockPos(block.getX(), block.getY(), block.getZ()));
+        if (be == null) return null;
+        return switch (be) {
+            case AbstractFurnaceBlockEntity ignored -> furnace;
+            case CrafterBlockEntity ignored -> crafter;
+            case JukeboxBlockEntity ignored -> jukebox;
+            case DropperBlockEntity ignored -> dropper;
+            case BrewingStandBlockEntity ignored -> brewingStand;
+            case net.minecraft.world.Container ignored -> generic;
             default -> null;
         };
     }

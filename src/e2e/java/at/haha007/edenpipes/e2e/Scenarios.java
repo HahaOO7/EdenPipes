@@ -365,6 +365,28 @@ final class Scenarios {
             c.eq(0, f.count(dstFull, Material.STONE), "east dst no stone " + f.describe(dstFull));
         }));
 
+        out.add(scenario("partialFirstSinkPassesRemainderOnward", f -> {
+            Block src = f.set(-1, 0, 0, Material.CHEST);
+            f.setFacing(0, 0, 0, Material.STICKY_PISTON, BlockFace.WEST);
+            f.set(1, 0, 0, Material.GLASS); // branch node; BFS visits east before north
+            f.set(1, 0, -1, Material.GLASS);
+            f.setFacing(1, 0, -2, Material.PISTON, BlockFace.NORTH);
+            f.set(1, 0, -3, Material.CHEST); // second sink: empty
+            f.setFacing(2, 0, 0, Material.PISTON, BlockFace.EAST);
+            f.set(3, 0, 0, Material.CHEST); // first sink: full, 2 free per slot (54 total)
+            f.leverBesideSource();
+            Object[] fill = new Object[54];
+            for (int i = 0; i < 27; i++) { fill[2 * i] = i; fill[2 * i + 1] = Fixture.stack(Material.STONE, 62); }
+            f.fill(f.at(3, 0, 0), fill);
+            f.fill(src, 0, Fixture.stack(Material.STONE, 64));
+            f.pulseAt(2);
+        }, (f, c) -> {
+            Block first = f.at(3, 0, 0), second = f.at(1, 0, -3), src = f.at(-1, 0, 0);
+            c.eq(1728, f.count(first, Material.STONE), "first sink " + f.describe(first));
+            c.eq(10, f.count(second, Material.STONE), "remainder onward " + f.describe(second));
+            c.eq(0, f.count(src, Material.STONE), "source drained " + f.describe(src));
+        }));
+
         // ---- Container matrix (§3.3): every port type as source and as sink ----
         // Generic port: all slots both ways. (CHEST covered by straightTube et al.)
 

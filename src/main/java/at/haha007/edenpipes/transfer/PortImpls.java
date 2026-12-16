@@ -7,16 +7,25 @@ import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
 import io.papermc.paper.registry.TypedKey;
 import io.papermc.paper.registry.keys.DataComponentTypeKeys;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.Container;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BrewingStandBlockEntity;
+import net.minecraft.world.level.block.entity.CrafterBlockEntity;
+import net.minecraft.world.level.block.entity.DropperBlockEntity;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.*;
 import org.bukkit.block.data.Directional;
+import org.bukkit.craftbukkit.CraftWorld;
+import org.bukkit.craftbukkit.inventory.CraftItemStack;
 import org.bukkit.inventory.BlastingRecipe;
 import org.bukkit.inventory.BrewingRecipe;
 import org.bukkit.inventory.CookingRecipe;
 import org.bukkit.inventory.FurnaceRecipe;
-import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.Recipe;
 import org.bukkit.inventory.RecipeChoice;
@@ -38,6 +47,49 @@ final class PortImpls {
     static boolean isAir(ItemStack s) {
         return s == null || s.getType().isAir() || s.getAmount() <= 0;
     }
+
+    // --- Native (NMS) access helpers: avoid Bukkit getState() snapshot copies ---
+
+    private static Level level(Block block) {
+        return ((CraftWorld) block.getWorld()).getHandle();
+    }
+
+    private static BlockPos pos(Block block) {
+        return new BlockPos(block.getX(), block.getY(), block.getZ());
+    }
+
+    private static BlockEntity blockEntity(Block block) {
+        //noinspection resource
+        return level(block).getBlockEntity(pos(block));
+    }
+
+    private static Container container(Block block) {
+        Level level = level(block);
+        BlockPos pos = pos(block);
+        net.minecraft.world.level.block.state.BlockState state = level.getBlockState(pos);
+        // Double chests (and similar) expose a combined container via the block.
+        net.minecraft.world.level.block.Block b = state.getBlock();
+        if (b instanceof net.minecraft.world.level.block.ChestBlock chest) {
+            Container combined = net.minecraft.world.level.block.ChestBlock.getContainer(
+                    chest, state, level, pos, false);
+            if (combined != null) return combined;
+        }
+        BlockEntity be = level.getBlockEntity(pos);
+        return be instanceof Container c ? c : null;
+    }
+
+    private static boolean isNmsAir(net.minecraft.world.item.ItemStack s) {
+        return s == null || s.isEmpty();
+    }
+
+    private static ItemStack asBukkitCopy(net.minecraft.world.item.ItemStack nms) {
+        return CraftItemStack.asBukkitCopy(nms);
+    }
+
+    private static net.minecraft.world.item.ItemStack asNmsCopy(ItemStack bukkit) {
+        return CraftItemStack.asNMSCopy(bukkit);
+    }
+
 
     // Fuel-ness by data component, exactly as vanilla checks it
     // (AbstractFurnaceBlockEntity COOKING_FUEL, BrewingStandBlockEntity
@@ -63,57 +115,70 @@ final class PortImpls {
     }
 
     /** Take whole matching slot stacks (live objects moved, not cloned), decrementing/clearing slots. */
-    static List<ItemStack> takeSlots(Inventory inv, int[] slots, PipeFilter filter, boolean oneStack) {
+    static List<ItemStack> takeSlots(Container inv, int[] slots, PipeFilter filter, boolean oneStack) {
         List<ItemStack> taken = new ArrayList<>();
         for (int slot : slots) {
-            ItemStack cur = inv.getItem(slot);
-            if (isAir(cur)) continue;
-            if (filter != null && !filter.passesStack(cur)) continue;
-            inv.setItem(slot, null);
-            taken.add(cur);
+            if (slot < 0 || slot >= inv.getContainerSize()) continue;
+            net.minecraft.world.item.ItemStack cur = inv.getItem(slot);
+            if (isNmsAir(cur)) continue;
+            ItemStack bukkit = asBukkitCopy(cur);
+            if (filter != null && !filter.passesStack(bukkit)) continue;
+            inv.setItem(slot, net.minecraft.world.item.ItemStack.EMPTY);
+            taken.add(bukkit);
             if (oneStack) break;
         }
+        if (!taken.isEmpty()) inv.setChanged();
         return taken;
     }
 
     /**
      * Manual merge loop (§3.3): merge into similar stacks below max size, then empty slots.
-     * Re-reads each slot immediately before mutating. Returns leftovers (same objects).
+     * Re-reads each slot immediately before mutating. The caller's stack is the travelling
+     * item: it is mutated in place and returned as the same object when only part of it
+     * fits. PulseEngine tracks remainders by identity, so cloning here loses them.
      */
-    static List<ItemStack> mergeInto(Inventory inv, List<ItemStack> stacks, IntPredicate slotAllowed) {
+    static List<ItemStack> mergeInto(Container inv, List<ItemStack> stacks, IntPredicate slotAllowed) {
         List<ItemStack> leftovers = new ArrayList<>();
-        int size = inv.getSize();
+        int size = inv.getContainerSize();
+        boolean changed = false;
         for (ItemStack stack : stacks) {
             if (isAir(stack)) continue;
-            for (int slot = 0; slot < size && !isAir(stack); slot++) {
+            net.minecraft.world.item.ItemStack moving = asNmsCopy(stack);
+            // merge pass
+            for (int slot = 0; slot < size && !moving.isEmpty(); slot++) {
                 if (!slotAllowed.test(slot)) continue;
-                ItemStack cur = inv.getItem(slot);
-                if (isAir(cur) || !cur.isSimilar(stack)) continue;
-                int room = cur.getMaxStackSize() - cur.getAmount();
+                net.minecraft.world.item.ItemStack cur = inv.getItem(slot);
+                if (isNmsAir(cur)) continue;
+                if (!net.minecraft.world.item.ItemStack.isSameItemSameComponents(cur, moving)) continue;
+                int room = cur.getMaxStackSize() - cur.getCount();
                 if (room <= 0) continue;
-                int move = Math.min(room, stack.getAmount());
-                cur.setAmount(cur.getAmount() + move);
+                int move = Math.min(room, moving.getCount());
+                cur.grow(move);
+                moving.shrink(move);
                 inv.setItem(slot, cur);
-                stack.setAmount(stack.getAmount() - move);
+                changed = true;
             }
-            if (!isAir(stack)) {
-                boolean placed = false;
+            // empty-slot pass: one slot, whole remainder (as before the NMS rewrite).
+            if (!moving.isEmpty()) {
                 for (int slot = 0; slot < size; slot++) {
                     if (!slotAllowed.test(slot)) continue;
-                    if (isAir(inv.getItem(slot))) {
-                        inv.setItem(slot, stack);
-                        placed = true;
-                        break;
-                    }
+                    if (!isNmsAir(inv.getItem(slot))) continue;
+                    inv.setItem(slot, moving.copy());
+                    moving.setCount(0);
+                    changed = true;
+                    break;
                 }
-                if (!placed) leftovers.add(stack);
             }
+            // Preserve the SPI contract: same object, reduced amount.
+            stack.setAmount(moving.getCount());
+            if (!moving.isEmpty()) leftovers.add(stack);
         }
+        if (changed) inv.setChanged();
         return leftovers;
     }
 
-    static int[] allSlots(Inventory inv) {
-        int[] slots = new int[inv.getSize()];
+    static int[] allSlots(Container inv) {
+        int[] slots = new int[inv.getContainerSize()];
         for (int i = 0; i < slots.length; i++) slots[i] = i;
         return slots;
     }
@@ -143,21 +208,22 @@ final class PortImpls {
 
     static class Generic implements InventoryPort {
         @Override public boolean matches(Block block) {
-            // One snapshot: getState() codec-copies the block entity on every call.
-            var state = block.getState();
-            return state instanceof Container
-                    && !(state instanceof Furnace)
-                    && !(state instanceof Crafter)
-                    && !(state instanceof Dropper)
-                    && !(state instanceof BrewingStand);
+            BlockEntity be = blockEntity(block);
+            return be instanceof Container
+                    && !(be instanceof AbstractFurnaceBlockEntity)
+                    && !(be instanceof CrafterBlockEntity)
+                    && !(be instanceof DropperBlockEntity)
+                    && !(be instanceof BrewingStandBlockEntity);
         }
         @Override public List<ItemStack> take(Block facing, PipeFilter filter, boolean oneStack) {
-            if (!(facing.getState() instanceof Container c)) return List.of();
-            return takeSlots(c.getInventory(), allSlots(c.getInventory()), filter, oneStack);
+            Container c = container(facing);
+            if (c == null) return List.of();
+            return takeSlots(c, allSlots(c), filter, oneStack);
         }
         @Override public List<ItemStack> put(Block facing, List<ItemStack> stacks) {
-            if (!(facing.getState() instanceof Container c)) return new ArrayList<>(stacks);
-            return mergeInto(c.getInventory(), stacks, _ -> true);
+            Container c = container(facing);
+            if (c == null) return new ArrayList<>(stacks);
+            return mergeInto(c, stacks, _ -> true);
         }
     }
 
@@ -169,12 +235,14 @@ final class PortImpls {
         private static Set<Material> blastInputs;
         private static Set<Material> smokerInputs;
 
-        private static Set<Material> inputsFor(Furnace f) {
-            if (f instanceof BlastFurnace) {
+        private static Set<Material> inputsFor(AbstractFurnaceBlockEntity f) {
+            // Class names are stable across mappings: BlastFurnaceBlockEntity / SmokerBlockEntity / FurnaceBlockEntity
+            String name = f.getClass().getSimpleName();
+            if (name.contains("BlastFurnace")) {
                 if (blastInputs == null) blastInputs = collectInputs(BlastingRecipe.class);
                 return blastInputs;
             }
-            if (f instanceof Smoker) {
+            if (name.contains("Smoker")) {
                 if (smokerInputs == null) smokerInputs = collectInputs(SmokingRecipe.class);
                 return smokerInputs;
             }
@@ -194,27 +262,28 @@ final class PortImpls {
         }
 
         @Override public boolean matches(Block block) {
-            return block.getState() instanceof Furnace;
+            return blockEntity(block) instanceof AbstractFurnaceBlockEntity;
         }
         @Override public List<ItemStack> take(Block facing, PipeFilter filter, boolean oneStack) {
-            if (!(facing.getState() instanceof Furnace f)) return List.of();
+            BlockEntity be = blockEntity(facing);
+            if (!(be instanceof AbstractFurnaceBlockEntity f)) return List.of();
             // Result slot only (§1.3.4); index 2.
-            return takeSlots(f.getInventory(), new int[]{2}, filter, oneStack);
+            return takeSlots(f, new int[]{2}, filter, oneStack);
         }
         @Override public List<ItemStack> put(Block facing, List<ItemStack> stacks) {
-            if (!(facing.getState() instanceof Furnace f)) return new ArrayList<>(stacks);
+            BlockEntity be = blockEntity(facing);
+            if (!(be instanceof AbstractFurnaceBlockEntity f)) return new ArrayList<>(stacks);
             // Correct items only, in their own slots: recipe ingredients to input
             // (0), fuels to fuel (1); result (2) is never written. Ingredient
             // wins over fuel for dual-use items (logs -> charcoal recipe).
             var inputs = FurnacePort.inputsFor(f);
-            var inv = f.getInventory();
             List<ItemStack> leftovers = new ArrayList<>();
             for (ItemStack stack : stacks) {
                 Material type = stack.getType();
                 if (inputs.contains(type)) {
-                    leftovers.addAll(mergeInto(inv, List.of(stack), slot -> slot == 0));
+                    leftovers.addAll(mergeInto(f, List.of(stack), slot -> slot == 0));
                 } else if (isCookingFuel(stack)) {
-                    leftovers.addAll(mergeInto(inv, List.of(stack), slot -> slot == 1));
+                    leftovers.addAll(mergeInto(f, List.of(stack), slot -> slot == 1));
                 } else {
                     leftovers.add(stack);
                 }
@@ -225,15 +294,17 @@ final class PortImpls {
 
     static class CrafterPort implements InventoryPort {
         @Override public boolean matches(Block block) {
-            return block.getState() instanceof Crafter;
+            return blockEntity(block) instanceof CrafterBlockEntity;
         }
         @Override public List<ItemStack> take(Block facing, PipeFilter filter, boolean oneStack) {
-            if (!(facing.getState() instanceof Crafter c)) return List.of();
-            return takeSlots(c.getInventory(), allSlots(c.getInventory()), filter, oneStack);
+            BlockEntity be = blockEntity(facing);
+            if (!(be instanceof CrafterBlockEntity c)) return List.of();
+            return takeSlots(c, allSlots(c), filter, oneStack);
         }
         @Override public List<ItemStack> put(Block facing, List<ItemStack> stacks) {
-            if (!(facing.getState() instanceof Crafter c)) return new ArrayList<>(stacks);
-            return mergeInto(c.getInventory(), stacks, slot -> !c.isSlotDisabled(slot));
+            BlockEntity be = blockEntity(facing);
+            if (!(be instanceof CrafterBlockEntity c)) return new ArrayList<>(stacks);
+            return mergeInto(c, stacks, slot -> !c.isSlotDisabled(slot));
         }
     }
 
@@ -269,17 +340,18 @@ final class PortImpls {
         }
 
         @Override public boolean matches(Block block) {
-            return block.getState() instanceof BrewingStand;
+            return blockEntity(block) instanceof BrewingStandBlockEntity;
         }
 
         @Override public List<ItemStack> take(Block facing, PipeFilter filter, boolean oneStack) {
-            if (!(facing.getState() instanceof BrewingStand b)) return List.of();
-            return takeSlots(b.getInventory(), new int[]{0, 1, 2}, filter, oneStack);
+            BlockEntity be = blockEntity(facing);
+            if (!(be instanceof BrewingStandBlockEntity b)) return List.of();
+            return takeSlots(b, new int[]{0, 1, 2}, filter, oneStack);
         }
 
         @Override public List<ItemStack> put(Block facing, List<ItemStack> stacks) {
-            if (!(facing.getState() instanceof BrewingStand b)) return new ArrayList<>(stacks);
-            var inv = b.getInventory();
+            BlockEntity be = blockEntity(facing);
+            if (!(be instanceof BrewingStandBlockEntity b)) return new ArrayList<>(stacks);
             var reagentSet = reagents();
             List<ItemStack> leftovers = new ArrayList<>();
             for (ItemStack stack : stacks) {
@@ -287,14 +359,14 @@ final class PortImpls {
                 Material type = stack.getType();
                 if (isBrewingFuel(stack)) {
                     // Fuel first; overflow may serve as a reagent (slot 3).
-                    rest = mergeInto(inv, List.of(stack), slot -> slot == 4);
+                    rest = mergeInto(b, List.of(stack), slot -> slot == 4);
                     if (!rest.isEmpty() && reagentSet.contains(type)) {
-                        rest = mergeInto(inv, rest, slot -> slot == 3);
+                        rest = mergeInto(b, rest, slot -> slot == 3);
                     }
                 } else if (isBottleInput(stack)) {
-                    rest = mergeInto(inv, List.of(stack), slot -> slot <= 2);
+                    rest = mergeInto(b, List.of(stack), slot -> slot <= 2);
                 } else if (reagentSet.contains(type)) {
-                    rest = mergeInto(inv, List.of(stack), slot -> slot == 3);
+                    rest = mergeInto(b, List.of(stack), slot -> slot == 3);
                 } else {
                     rest = List.of(stack);
                 }
@@ -306,9 +378,12 @@ final class PortImpls {
 
     static class JukeboxPort implements InventoryPort {
         @Override public boolean matches(Block block) {
-            return block.getState() instanceof Jukebox;
+            return blockEntity(block) instanceof net.minecraft.world.level.block.entity.JukeboxBlockEntity;
         }
         @Override public List<ItemStack> take(Block facing, PipeFilter filter, boolean oneStack) {
+            BlockEntity be = blockEntity(facing);
+            if (!(be instanceof net.minecraft.world.level.block.entity.JukeboxBlockEntity)) return List.of();
+            // Use Bukkit state for record/playback semantics (jukebox is rare, not a hot path).
             if (!(facing.getState() instanceof Jukebox j)) return List.of();
             if (!j.isPlaying()) return List.of();
             ItemStack record = j.getRecord();
@@ -342,28 +417,28 @@ final class PortImpls {
 
     static class DropperPort implements InventoryPort {
         @Override public boolean matches(Block block) {
-            return block.getState() instanceof Dropper;
+            return blockEntity(block) instanceof DropperBlockEntity;
         }
         @Override public List<ItemStack> take(Block facing, PipeFilter filter, boolean oneStack) {
             return List.of(); // never a source (§3.3)
         }
         @Override public List<ItemStack> put(Block facing, List<ItemStack> stacks) {
-            if (!(facing.getState() instanceof Dropper d)) return new ArrayList<>(stacks);
-            Inventory inv = d.getInventory();
-            List<ItemStack> leftovers = mergeInto(inv, stacks, _ -> true);
+            BlockEntity be = blockEntity(facing);
+            if (!(be instanceof DropperBlockEntity d)) return new ArrayList<>(stacks);
+            List<ItemStack> leftovers = mergeInto(d, stacks, _ -> true);
 
             // Eject merged stacks: one item entity per stack (§1.7.1, §3.4).
             var facingDir = facing.getBlockData() instanceof Directional dir ? dir.getFacing() : BlockFace.NORTH;
             Location dropAt = facing.getLocation().add(0.5, 0.5, 0.5)
                     .add(facingDir.getModX() * 0.6, facingDir.getModY() * 0.6, facingDir.getModZ() * 0.6);
-            for (int slot = 0; slot < inv.getSize(); slot++) {
-                ItemStack cur = inv.getItem(slot);
-                if (isAir(cur)) continue;
-                inv.setItem(slot, null);
-                facing.getWorld().dropItemNaturally(dropAt, cur);
+            for (int slot = 0; slot < d.getContainerSize(); slot++) {
+                net.minecraft.world.item.ItemStack cur = d.getItem(slot);
+                if (isNmsAir(cur)) continue;
+                ItemStack bukkit = asBukkitCopy(cur);
+                d.setItem(slot, net.minecraft.world.item.ItemStack.EMPTY);
+                facing.getWorld().dropItemNaturally(dropAt, bukkit);
             }
-            BlockState state = facing.getState();
-            if (state instanceof Container c) c.update(true);
+            d.setChanged();
             return leftovers;
         }
     }
@@ -377,17 +452,18 @@ final class PortImpls {
     }
 
     static VirtualInventory snapshotVirtual(Block dest) {
-        var state = dest.getState();
+        BlockEntity be = blockEntity(dest);
         VirtualInventory vinv = new VirtualInventory();
-        if (state instanceof Jukebox j) {
-            vinv.jukeboxOccupied = j.hasRecord();
+        if (be instanceof net.minecraft.world.level.block.entity.JukeboxBlockEntity) {
+            // rare path; Bukkit state is simplest for record occupancy
+            var state = dest.getState();
+            vinv.jukeboxOccupied = state instanceof Jukebox j && j.hasRecord();
             return vinv;
         }
-        if (!(state instanceof Container c)) return null;
-        Inventory inv = c.getInventory();
-        for (int i = 0; i < inv.getSize(); i++) {
-            var cur = inv.getItem(i);
-            vinv.slots.add(isAir(cur) ? null : cur.clone());
+        if (!(be instanceof Container c)) return null;
+        for (int i = 0; i < c.getContainerSize(); i++) {
+            net.minecraft.world.item.ItemStack cur = c.getItem(i);
+            vinv.slots.add(isNmsAir(cur) ? null : asBukkitCopy(cur));
         }
         return vinv;
     }
@@ -436,13 +512,15 @@ final class PortImpls {
             return probe.getAmount();
         }
         if (port instanceof FurnacePort) {
-            if (!(dest.getState() instanceof Furnace f)) return 0;
+            BlockEntity be = blockEntity(dest);
+            if (!(be instanceof AbstractFurnaceBlockEntity f)) return 0;
             if (FurnacePort.inputsFor(f).contains(probe.getType())) return mergeVirtual(vinv, probe, slot -> slot == 0);
             if (isCookingFuel(probe)) return mergeVirtual(vinv, probe, slot -> slot == 1);
             return 0;
         }
         if (port instanceof CrafterPort) {
-            if (!(dest.getState() instanceof Crafter c)) return 0;
+            BlockEntity be = blockEntity(dest);
+            if (!(be instanceof CrafterBlockEntity c)) return 0;
             return mergeVirtual(vinv, probe, slot -> !c.isSlotDisabled(slot));
         }
         if (port instanceof BrewingStandPort) {
