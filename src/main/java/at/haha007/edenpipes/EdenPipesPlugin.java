@@ -4,6 +4,7 @@ import at.haha007.edenpipes.command.EdenCommand;
 import at.haha007.edenpipes.command.NetworkRenderer;
 import at.haha007.edenpipes.compat.CraftBookCompat;
 import at.haha007.edenpipes.config.EdenConfig;
+import at.haha007.edenpipes.config.Messages;
 import at.haha007.edenpipes.config.Variables;
 import at.haha007.edenpipes.filter.ItemTypeIndex;
 import at.haha007.edenpipes.filter.SignCache;
@@ -28,6 +29,7 @@ public final class EdenPipesPlugin extends JavaPlugin {
 
     private EdenConfig config;
     private Map<String, String> variables;
+    private Messages messages;
     private PortRegistry ports;
     private BlockIndex index;
     private SignCache signCache;
@@ -37,18 +39,19 @@ public final class EdenPipesPlugin extends JavaPlugin {
     @Override
     public void onEnable() {
         saveDefaultConfig();
+        messages = new Messages(this);
         config = EdenConfig.load(getConfig());
         variables = Variables.load(getDataFolder(), getLogger());
 
         ItemTypeIndex itemTypes = new ItemTypeIndex();
         ports = new PortRegistry();
         index = new BlockIndex();
-        signCache = new SignCache(itemTypes, () -> variables, getLogger());
+        signCache = new SignCache(itemTypes, () -> variables, getLogger(), messages);
         var builder = new NetworkBuilder(ports, signCache, () -> config);
-        engine = new PulseEngine(index, builder, signCache, ports, () -> config);
+        engine = new PulseEngine(index, builder, signCache, ports, () -> config, messages);
 
         getServer().getPluginManager().registerEvents(
-                new PipeListeners(engine, index, signCache, () -> config), this);
+                new PipeListeners(engine, index, signCache, messages, () -> config), this);
         getServer().getPluginManager().registerEvents(ports, this);
         renderer = new NetworkRenderer(this, () -> config);
         getServer().getPluginManager().registerEvents(renderer, this);
@@ -60,12 +63,11 @@ public final class EdenPipesPlugin extends JavaPlugin {
         boolean craftbookActive = CraftBookCompat.isPipesActive();
         if (craftbookActive) {
             engine.setPassive(true);
-            getLogger().severe("[EdenPipes] CraftBook's Pipes mechanic is active. EdenPipes is PASSIVE "
-                    + "(handles no pulses) — two pipe engines must never act on the same piston. "
-                    + "CraftBook coexistence with EdenPipes is prohibited.");
+            getLogger().severe("[EdenPipes] " + messages.raw("log.craftbook-active"));
         } else {
-            getLogger().info("[EdenPipes] Enabled (" + itemTypes.size() + " item types indexed).");
+            getLogger().info("[EdenPipes] " + net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(messages.format("log.enabled")));
         }
+
     }
 
     @Override
@@ -88,11 +90,13 @@ public final class EdenPipesPlugin extends JavaPlugin {
     public PulseEngine engine() { return engine; }
     public NetworkRenderer renderer() { return renderer; }
     public BlockIndex index() { return index; }
+    public Messages messages() { return messages; }
     @SuppressWarnings("unused") // public plugin API, consumed by external plugins
     public EdenConfig edenConfig() { return config; }
 
     public void reloadAll() {
         reloadConfig();
+        if (messages != null) messages.reload();
         config = EdenConfig.load(getConfig());
         variables = Variables.load(new File(getDataFolder(), "variables.yml").getParentFile(), getLogger());
         signCache.clear();

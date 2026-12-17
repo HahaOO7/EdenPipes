@@ -1,5 +1,6 @@
 package at.haha007.edenpipes.filter;
 
+import at.haha007.edenpipes.config.Messages;
 import at.haha007.edenpipes.index.PackedPos;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.block.Block;
@@ -30,13 +31,15 @@ public final class SignCache {
     private final ItemTypeIndex items;
     private final Supplier<Map<String, String>> variables;
     private final Logger log;
+    private final Messages messages;
     private final Map<UUID, Map<Long, PipeFilter>> byWorld = new HashMap<>();
     private final Set<String> warned = new HashSet<>();
 
-    public SignCache(ItemTypeIndex items, Supplier<Map<String, String>> variables, Logger log) {
+    public SignCache(ItemTypeIndex items, Supplier<Map<String, String>> variables, Logger log, Messages messages) {
         this.items = items;
         this.variables = variables;
         this.log = log;
+        this.messages = messages;
     }
 
     /** @return parsed filter, or null when no [Pipe] sign is attached to this piston. */
@@ -62,8 +65,7 @@ public final class SignCache {
             String key = piston.getWorld().getUID() + ":" + pistonPos + ":" + warning;
             if (warned.add(key)) {
                 if (warned.size() > 512) pruneWarned();
-                log.warning("[EdenPipes] Sign at " + piston.getX() + "," + piston.getY() + "," + piston.getZ()
-                        + " (" + piston.getWorld().getName() + "): " + warning);
+                log.warning(net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(messages.format("sign.sign-warning", Map.of("x", piston.getX(), "y", piston.getY(), "z", piston.getZ(), "world", piston.getWorld().getName(), "warning", warning))));
             }
         }
         return new PipeFilter(result.include(), result.exclude(), items::indexOfStack);

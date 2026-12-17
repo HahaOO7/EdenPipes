@@ -6,6 +6,7 @@ import at.haha007.edenpipes.api.event.PipePutEvent;
 import at.haha007.edenpipes.api.event.PipeRequestEvent;
 import at.haha007.edenpipes.api.event.PipeSuckEvent;
 import at.haha007.edenpipes.config.EdenConfig;
+import at.haha007.edenpipes.config.Messages;
 import at.haha007.edenpipes.filter.PipeFilter;
 import at.haha007.edenpipes.filter.SignCache;
 import at.haha007.edenpipes.index.BlockIndex;
@@ -49,6 +50,7 @@ public final class PulseEngine {
     private final PortRegistry ports;
     private final RouteTracer tracer;
     private final Supplier<EdenConfig> config;
+    private final Messages messages;
 
     private final LinkedHashSet<SourceRef> queue = new LinkedHashSet<>();
     private final Map<SourceRef, Integer> buildAborts = new HashMap<>();
@@ -83,12 +85,13 @@ public final class PulseEngine {
     private int[] bfsQueue = new int[64];
 
     public PulseEngine(BlockIndex index, NetworkBuilder builder, SignCache signCache,
-                       PortRegistry ports, Supplier<EdenConfig> config) {
+                       PortRegistry ports, Supplier<EdenConfig> config, Messages messages) {
         this.index = index;
         this.builder = builder;
         this.signCache = signCache;
         this.ports = ports;
         this.config = config;
+        this.messages = messages;
         this.tracer = new RouteTracer(ports);
     }
 
@@ -167,7 +170,7 @@ public final class PulseEngine {
         EdenConfig cfg = config.get();
         PipeFilter sourceFilter = signCache.lookup(piston);
         if (cfg.requireSign() && sourceFilter == null) {
-            lastOutcomes.put(ref, new Outcome(0, 0, 0, 0, "require-sign: no [Pipe] sign"));
+            lastOutcomes.put(ref, new Outcome(0, 0, 0, 0, messages.raw("outcome.require-sign")));
             return;
         }
         PipeFilter effective = sourceFilter != null ? sourceFilter : PipeFilter.PASS_ALL;
@@ -193,13 +196,13 @@ public final class PulseEngine {
                 }
             } else {
                     queue.add(ref);
-                    lastOutcomes.put(ref, new Outcome(0, 0, 0, 0, "build aborted (budget), re-queued"));
+                    lastOutcomes.put(ref, new Outcome(0, 0, 0, 0, messages.raw("outcome.budget-aborted")));
                     return;
                 }
             } else if (result.network() == null) {
                 // Block in transit (MOVING_PISTON) in the path: skip this pulse;
                 // the block settles silently, so the next pulse must rebuild.
-                lastOutcomes.put(ref, new Outcome(0, 0, 0, 0, "moving piston in path, skipped"));
+                lastOutcomes.put(ref, new Outcome(0, 0, 0, 0, messages.raw("outcome.moved-piston")));
                 return;
             } else {
                 network = result.network();
@@ -293,7 +296,7 @@ public final class PulseEngine {
 
         if (takenCount == 0 && initialAmount == 0) pulsesThisTick--;
         lastOutcomes.put(ref, new Outcome(takenCount, delivered, returnAll.size() - dropped, dropped,
-                fallback ? "fallback walk" : "indexed"));
+                fallback ? messages.raw("outcome.fallback") : messages.raw("outcome.indexed")));
         if (initialAmount > 0) {
             Bukkit.getPluginManager().callEvent(new PipeFinishEvent(piston, travelling, delivered));
         }

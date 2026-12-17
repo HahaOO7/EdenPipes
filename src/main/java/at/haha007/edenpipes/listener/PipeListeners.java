@@ -1,13 +1,12 @@
 package at.haha007.edenpipes.listener;
 
 import at.haha007.edenpipes.config.EdenConfig;
+import at.haha007.edenpipes.config.Messages;
 import at.haha007.edenpipes.filter.SignCache;
 import at.haha007.edenpipes.index.BlockIndex;
 import at.haha007.edenpipes.index.PackedPos;
 import at.haha007.edenpipes.topology.TubeClassifier;
 import at.haha007.edenpipes.transfer.PulseEngine;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.block.Block;
 import org.bukkit.block.Container;
@@ -16,15 +15,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
-import org.bukkit.event.block.BlockBreakEvent;
-import org.bukkit.event.block.BlockDispenseEvent;
-import org.bukkit.event.block.BlockExplodeEvent;
-import org.bukkit.event.block.BlockFromToEvent;
-import org.bukkit.event.block.BlockPistonExtendEvent;
-import org.bukkit.event.block.BlockPistonRetractEvent;
-import org.bukkit.event.block.BlockPlaceEvent;
-import org.bukkit.event.block.BlockRedstoneEvent;
-import org.bukkit.event.block.SignChangeEvent;
+import org.bukkit.event.block.*;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.world.ChunkLoadEvent;
 import org.bukkit.event.world.ChunkUnloadEvent;
@@ -40,6 +31,7 @@ public final class PipeListeners implements Listener {
     private final PulseEngine engine;
     private final BlockIndex index;
     private final SignCache signCache;
+    private final Messages messages;
     private final Supplier<EdenConfig> config;
 
     private record PowerKey(UUID worldId, long packedPos) {}
@@ -67,10 +59,11 @@ public final class PipeListeners implements Listener {
         return name.endsWith("_BUTTON") || name.endsWith("_PRESSURE_PLATE");
     }
 
-    public PipeListeners(PulseEngine engine, BlockIndex index, SignCache signCache, Supplier<EdenConfig> config) {
+    public PipeListeners(PulseEngine engine, BlockIndex index, SignCache signCache, Messages messages, Supplier<EdenConfig> config) {
         this.engine = engine;
         this.index = index;
         this.signCache = signCache;
+        this.messages = messages;
         this.config = config;
     }
 
@@ -124,7 +117,7 @@ public final class PipeListeners implements Listener {
         if (lines.length >= 2 && "[pipe]".equalsIgnoreCase(lines[1].trim())
                 && !hasSignPermission(event.getPlayer(), config.get())) {
             event.setCancelled(true);
-            event.getPlayer().sendMessage(Component.text("You do not have permission to create a [Pipe] sign.", NamedTextColor.RED));
+            event.getPlayer().sendMessage(messages.format("sign.no-permission"));
         }
     }
 

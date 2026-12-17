@@ -1,0 +1,117 @@
+# EdenPipes player-visible and log messages.
+# Colours use Adventure MiniMessage tags (<red>, <yellow>, etc.); placeholders look like {pos}.
+# Override colours, wording or add translations here — missing keys fall back to these defaults.
+
+# /edenpipes (no subcommand) usage hint.
+command.usage: <yellow>/edenpipes <inspect|stats|explain|render path|reload|migrate> [item] [x y z]</yellow>
+
+# Telling a player to look at a block within range.
+command.look-at-block: <red>Look at a block within 6 blocks, or pass x y z.</red>
+
+# Console sender tried to target a block without giving coordinates.
+command.console-position: <red>Console must pass a block position (x y z).</red>
+
+# Inspect output for a block: Block <type> at <pos> kind=<tube kind>.
+command.block-at: <yellow>Block {block} at {pos} kind={kind}</yellow>
+
+# Inspect found no network for the targeted block.
+command.no-network: <gray>No network (not a sticky-piston source / build aborted).</gray>
+
+# Inspect/explain summary line: Network: N nodes, sinks=..., gates=..., tooLarge=...
+command.network-summary: <gray>Network: {size} nodes</gray>, <gray>sinks={sinks}</gray>, <gray>gates={gates}</gray>, <gold>tooLarge={tooLarge}</gold>
+
+# Explain: target is not a sticky-piston source; will try resolving network from it anyway.
+command.not-sticky-piston: <gray>Target is not a sticky-piston source; resolving network from it if indexed…</gray>
+
+# No resolvable network exists for the given position.
+command.no-resolvable-network: <red>No resolvable network for {pos} (needs a sticky piston source).</red>
+
+# Explain header: Network for <pos>.
+command.network-for: <yellow>Network for {pos}</yellow>
+
+# Explain network stats line.
+command.nodes-stats: <gray>Nodes: {size}</gray> <gray>sinks: {sinks}</gray> <gray>hasGates: {hasGates}</gray> <gray>tooLarge: {tooLarge}</gray> <gray>chunks: {chunks}</gray> <gray>truncatedChunks: {truncatedChunks}</gray>
+
+# Individual network node line (node coords, kind, extra info).
+command.node-line: <gray>  {x},{y},{z} {kind}{extra}</gray>
+
+# Last pulse outcome details: taken=..., delivered=..., leftover=..., dropped=... (<note>).
+command.last-pulse-taken: <gray>Last pulse: </gray><white>taken={taken}</white>, <white>delivered={delivered}</white>, <white>leftover={leftover}</white>, <white>dropped={dropped}</white> <gray>({note})</gray>
+
+# Last pulse outcome: none recorded yet.
+command.last-pulse-none: <gray>Last pulse: <white>none recorded</white></gray>
+
+# Render path only works for in-game players.
+command.path-player-only: <red>Path simulation is shown to a player; run this in-game.</red>
+
+# No item held / no item argument for render path.
+command.hold-item: <red>Hold an item to simulate, or pass one: /edenpipes render path [item] [x y z]</red>
+
+# Target block is not part of the resolved network.
+command.source-not-in-network: <red>Source {pos} is not part of this network.</red>
+
+# No render permission.
+command.no-render-permission: <red>You do not have permission to render network outlines (edenpipes.render).</red>
+
+# Render outlines only work for in-game players.
+command.render-player-only: <red>Render outlines are shown to a player; run this in-game.</red>
+
+# Render outline clearing confirmation.
+command.render-cleared: <gray>Render cleared ({cleared} outlines removed).</gray>
+
+# Render summary: N outlines spawned for network of M nodes.
+command.render-count: <yellow>Render: </yellow><white>{spawned}</white> <yellow>outlines for network of </yellow><white>{networkSize}</white><yellow> nodes</yellow> <gray>(run render again to clear)</gray>
+
+# Render truncated at maxDisplays cap.
+command.truncated-displays: <red>Truncated at {maxDisplays} displays.</red>
+
+# Render legend: colour key for each outline type.
+command.render-legend: <green>■ source</green>  <blue>■ sink piston</blue>  <aqua>■ sink dropper</aqua>  <gold>■ gate piston</gold>  <red>■ sign-filtered</red>  <light_purple>■ sticky piston</light_purple>  <white>■ glass</white>  <gray>■ stained glass = its dye colour</gray>
+
+# Stats heading.
+command.stats-title: <yellow>EdenPipes stats</yellow>
+
+# Stats line 1: pulses executed / queued / items moved.
+command.stats-pulses: <gray>Pulses executed: {pulsesExecuted}</gray>  <gray>queued (coalesced arrivals): {pulsesQueued}</gray>  <gray>items moved: {itemsMoved}</gray>
+
+# Stats line 2: networks built / aborts / fallbacks / indexed / queue depth / passive.
+command.stats-networks: <gray>Networks built: {networksBuilt}</gray>  <gray>build aborts: {buildAborts}</gray>  <gray>fallback pulses: {fallbackPulses}</gray>  <gray>indexed networks: {indexedNetworks}</gray>  <gray>queue depth: {queueDepth}</gray>  <gray>passive: {passive}</gray>
+
+# /edenpipes reload confirmation.
+command.reload-success: <green>EdenPipes config + variables reloaded; sign/network caches cleared.</green>
+
+# Migration: CraftBook config/variables not found.
+command.migration-no-craftbook-config: <red>CraftBook config.yml/variables.yml not found; nothing to migrate.</red>
+
+# Migration report applied line.
+command.migration-applied: <green>Migration applied; config + variables reloaded.</green>
+
+# PipeListeners: not allowed to create [Pipe] signs.
+sign.no-permission: <red>You do not have permission to create a [Pipe] sign.</red>
+
+# Plugin startup logs.
+log.craftbook-active: CraftBook's Pipes mechanic is active. EdenPipes is PASSIVE (handles no pulses) — two pipe engines must never act on the same piston. CraftBook coexistence with EdenPipes is prohibited.
+log.enabled: Enabled ({count} item types indexed).
+log.variables-create-failed: Could not create variables.yml: {error}
+
+# SignCache: invalid filter warnings logged per piston.
+log.sign-warning: Sign at {x},{y},{z} ({world}): {warning}
+sign.sign-warning: Sign at {x},{y},{z} ({world}): {warning}
+
+# FilterParser: sign filter parsing warnings.
+filter.variable-expansion-too-deep: variable expansion too deep at '%{name}%'
+filter.variable-cycle: variable cycle at '%{name}%'
+filter.unknown-variable: unknown variable '%{name}%'
+filter.invalid-filter-entry: invalid filter entry '{token}'
+filter.unresolved-filter-entry: unresolved filter entry '{token}'
+
+# PulseEngine: last pulse outcome notes.
+outcome.require-sign: require-sign: no [Pipe] sign
+outcome.budget-aborted: build aborted (budget), re-queued
+outcome.moved-piston: moving piston in path, skipped
+outcome.fallback: fallback walk
+outcome.indexed: indexed
+
+# Migration report static lines (dynamic parts concatenated separately).
+migration.no-pipes-section: "No mechanics.Pipes section found in CraftBook config."
+migration.craftbook-not-active: "CraftBook Pipes mechanic is not active."

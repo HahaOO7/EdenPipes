@@ -14,6 +14,9 @@ import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.Commands;
 import io.papermc.paper.command.brigadier.argument.ArgumentTypes;
 import io.papermc.paper.command.brigadier.argument.resolvers.BlockPositionResolver;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
 import org.bukkit.block.Block;
@@ -21,17 +24,11 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
-import net.kyori.adventure.text.format.TextColor;
 import org.bukkit.inventory.ItemStack;
+
 import java.io.File;
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
+import java.util.*;
 
 /** /edenpipes inspect | stats | explain | render [path] | reload | migrate. */
 public final class EdenCommand {
@@ -74,10 +71,10 @@ public final class EdenCommand {
                             || sender.hasPermission("edenpipes.stats")
                             || sender.hasPermission("edenpipes.admin");
                 })
-                .executes(ctx -> {
-                    ctx.getSource().getSender().sendMessage(part("Usage: /edenpipes <inspect|stats|explain|render path|reload|migrate> [item] [x y z]", NamedTextColor.YELLOW));
-                    return Command.SINGLE_SUCCESS;
-                })
+            .executes(ctx -> {
+                ctx.getSource().getSender().sendMessage(plugin.messages().format("command.usage"));
+                return Command.SINGLE_SUCCESS;
+            })
                 .then(inspectNode)
                 .then(explainNode)
                 .then(renderNode)
@@ -121,22 +118,22 @@ public final class EdenCommand {
         if (explicit != null) return explicit;
         if (sender instanceof Player p) {
             Block targeted = p.getTargetBlockExact(6);
-            if (targeted == null) sender.sendMessage(part("Look at a block within 6 blocks, or pass x y z.", NamedTextColor.RED));
+            if (targeted == null) sender.sendMessage(plugin.messages().format("command.look-at-block"));
             return targeted;
         }
-        sender.sendMessage(part("Console must pass a block position (x y z).", NamedTextColor.RED));
+        sender.sendMessage(plugin.messages().format("command.console-position"));
         return null;
     }
 
     private void inspect(CommandSender sender, Block explicit) {
         Block block = targetBlock(sender, explicit);
         if (block == null) return;
-        sender.sendMessage(msg(part("Block ", NamedTextColor.YELLOW), part(block.getType(), NamedTextColor.WHITE), part(" ", NamedTextColor.WHITE), part("at ", NamedTextColor.YELLOW), part(pos(block), NamedTextColor.YELLOW), part(" kind=", NamedTextColor.YELLOW), part(TubeClassifier.kindOf(block.getType()), NamedTextColor.WHITE)));
+        sender.sendMessage(plugin.messages().format("command.block-at", Map.of("block", block.getType(), "pos", pos(block), "kind", TubeClassifier.kindOf(block.getType()))));
         Network network = plugin.engine().explainNetwork(block.getWorld(), PackedPos.pack(block.getX(), block.getY(), block.getZ()));
         if (network == null) {
-            sender.sendMessage(part("No network (not a sticky-piston source / build aborted).", NamedTextColor.GRAY));
+            sender.sendMessage(plugin.messages().format("command.no-network"));
         } else {
-            sender.sendMessage(msg(part("Network: ", NamedTextColor.GRAY), part(network.size(), NamedTextColor.WHITE), part(" nodes", NamedTextColor.WHITE), part(", sinks=", NamedTextColor.GRAY), part(countSinks(network), NamedTextColor.WHITE), part(", gates=", NamedTextColor.GRAY), part(network.hasGates(), NamedTextColor.WHITE), part(", tooLarge=", NamedTextColor.GRAY), part(network.tooLarge(), NamedTextColor.WHITE)));
+            sender.sendMessage(plugin.messages().format("command.network-summary", Map.of("size", network.size(), "sinks", countSinks(network), "gates", network.hasGates(), "tooLarge", network.tooLarge())));
         }
     }
 
@@ -145,16 +142,16 @@ public final class EdenCommand {
         if (block == null) return;
         // Walk back to the source piston when a network member is targeted: explain is per-source.
         if (TubeClassifier.kindOf(block.getType()) != TubeClassifier.TubeKind.STICKY_PISTON) {
-            sender.sendMessage(part("Target is not a sticky-piston source; resolving network from it if indexed…", NamedTextColor.GRAY));
+            sender.sendMessage(plugin.messages().format("command.not-sticky-piston"));
         }
         long packed = PackedPos.pack(block.getX(), block.getY(), block.getZ());
         Network network = plugin.engine().explainNetwork(block.getWorld(), packed);
         if (network == null) {
-            sender.sendMessage(msg(part("No resolvable network for ", NamedTextColor.RED), part(pos(block), NamedTextColor.RED), part(" (needs a sticky piston source).", NamedTextColor.RED)));
+            sender.sendMessage(plugin.messages().format("command.no-resolvable-network", Map.of("pos", pos(block))));
             return;
         }
-        sender.sendMessage(msg(part("Network for ", NamedTextColor.YELLOW), part(pos(block), NamedTextColor.WHITE)));
-        sender.sendMessage(msg(part("Nodes: ", NamedTextColor.GRAY), part(network.size(), NamedTextColor.WHITE), part("  sinks: ", NamedTextColor.GRAY), part(countSinks(network), NamedTextColor.WHITE), part("  hasGates: ", NamedTextColor.GRAY), part(network.hasGates(), NamedTextColor.WHITE), part("  tooLarge: ", NamedTextColor.GRAY), part(network.tooLarge(), NamedTextColor.WHITE), part("  chunks: ", NamedTextColor.GRAY), part(network.chunkKeys().length, NamedTextColor.WHITE), part("  truncatedChunks: ", NamedTextColor.GRAY), part(network.truncatedChunkKeys().length, NamedTextColor.WHITE)));
+        sender.sendMessage(plugin.messages().format("command.network-for", Map.of("pos", pos(block))));
+        sender.sendMessage(plugin.messages().format("command.nodes-stats", Map.of("size", network.size(), "sinks", countSinks(network), "hasGates", network.hasGates(), "tooLarge", network.tooLarge(), "chunks", network.chunkKeys().length, "truncatedChunks", network.truncatedChunkKeys().length)));
         for (int i = 0; i < network.size(); i++) {
             if (network.kind(i) == TubeClassifier.TubeKind.OTHER) continue;
             long p = network.position(i);
@@ -164,14 +161,14 @@ public final class EdenCommand {
             if (filter != null) extra += " signFilter(include=" + filter.includeTypes().cardinality()
                     + ", exclude=" + filter.excludeTypes().cardinality() + ")";
             if (!extra.isEmpty()) {
-                sender.sendMessage(msg(part("  ", NamedTextColor.GRAY), part(PackedPos.x(p), NamedTextColor.GRAY), part(",", NamedTextColor.GRAY), part(PackedPos.y(p), NamedTextColor.GRAY), part(",", NamedTextColor.GRAY), part(PackedPos.z(p), NamedTextColor.GRAY), part(" ", NamedTextColor.GRAY), part(network.kind(i), NamedTextColor.GRAY), part(extra, NamedTextColor.GRAY)));
+                sender.sendMessage(plugin.messages().format("command.node-line", Map.of("x", PackedPos.x(p), "y", PackedPos.y(p), "z", PackedPos.z(p), "kind", network.kind(i), "extra", extra)));
             }
         }
         var outcome = plugin.engine().lastOutcome(block.getWorld().getUID(), packed);
         if (outcome != null) {
-            sender.sendMessage(msg(part("Last pulse: ", NamedTextColor.GRAY), part("taken=", NamedTextColor.WHITE), part(outcome.takenStacks(), NamedTextColor.WHITE), part(" delivered=", NamedTextColor.WHITE), part(outcome.deliveredAmount(), NamedTextColor.WHITE), part(" leftover=", NamedTextColor.WHITE), part(outcome.leftoverStacks(), NamedTextColor.WHITE), part(" dropped=", NamedTextColor.WHITE), part(outcome.droppedStacks(), NamedTextColor.WHITE), part(" (", NamedTextColor.GRAY), part(outcome.note(), NamedTextColor.GRAY), part(")", NamedTextColor.GRAY)));
+            sender.sendMessage(plugin.messages().format("command.last-pulse-taken", Map.of("taken", outcome.takenStacks(), "delivered", outcome.deliveredAmount(), "leftover", outcome.leftoverStacks(), "dropped", outcome.droppedStacks(), "note", outcome.note())));
         } else {
-            sender.sendMessage(msg(part("Last pulse: ", NamedTextColor.GRAY), part("none recorded", NamedTextColor.WHITE)));
+            sender.sendMessage(plugin.messages().format("command.last-pulse-none"));
         }
     }
 
@@ -230,7 +227,7 @@ public final class EdenCommand {
 
     private void renderPath(CommandSender sender, Block explicit, ItemStack item) {
         if (!(sender instanceof Player player)) {
-            sender.sendMessage(part("Path simulation is shown to a player; run this in-game.", NamedTextColor.RED));
+            sender.sendMessage(plugin.messages().format("command.path-player-only"));
             return;
         }
         Block block = targetBlock(sender, explicit);
@@ -241,7 +238,7 @@ public final class EdenCommand {
         } else {
             ItemStack held = player.getInventory().getItemInMainHand();
             if (held.getType().isAir()) {
-                sender.sendMessage(part("Hold an item to simulate, or pass one: /edenpipes render path [item] [x y z]", NamedTextColor.RED)); 
+                sender.sendMessage(plugin.messages().format("command.hold-item")); 
                 return;
             }
             probe = held.clone();
@@ -251,7 +248,7 @@ public final class EdenCommand {
         Network network = plugin.engine().explainNetwork(block.getWorld(), packed);
         if (network == null) network = plugin.index().get(block.getWorld(), packed);
         if (network == null) {
-            sender.sendMessage(msg(part("No resolvable network for ", NamedTextColor.RED), part(pos(block), NamedTextColor.RED), part(" (needs a sticky piston source).", NamedTextColor.RED)));
+            sender.sendMessage(plugin.messages().format("command.no-resolvable-network", Map.of("pos", pos(block))));
             return;
         }
         long sourcePacked = TubeClassifier.kindOf(block.getType()) == TubeClassifier.TubeKind.STICKY_PISTON
@@ -259,7 +256,7 @@ public final class EdenCommand {
         if (network.indexOf(sourcePacked) < 0) sourcePacked = network.position(0);
         var traced = plugin.engine().traceRoute(block.getWorld(), network, sourcePacked, probe);
         if (traced == null) {
-            sender.sendMessage(msg(part("Source ", NamedTextColor.RED), part(pos(block), NamedTextColor.RED), part(" is not part of this network.", NamedTextColor.RED)));
+            sender.sendMessage(plugin.messages().format("command.source-not-in-network", Map.of("pos", pos(block))));
             return;
         }
         var destBlocks = new ArrayList<Long>();
@@ -273,17 +270,17 @@ public final class EdenCommand {
 
     private void render(CommandSender sender, Block explicit) {
         if (!sender.hasPermission("edenpipes.render")) {
-            sender.sendMessage(part("You do not have permission to render network outlines (edenpipes.render).", NamedTextColor.RED));
+            sender.sendMessage(plugin.messages().format("command.no-render-permission"));
             return;
         }
         if (!(sender instanceof Player player)) {
-            sender.sendMessage(part("Render outlines are shown to a player; run this in-game.", NamedTextColor.RED));
+            sender.sendMessage(plugin.messages().format("command.render-player-only"));
             return;
         }
         var renderer = plugin.renderer();
         if (renderer.isActive(player.getUniqueId())) {
             int cleared = renderer.clear(player.getUniqueId());
-            sender.sendMessage(msg(part("Render cleared (", NamedTextColor.GRAY), part(cleared, NamedTextColor.GRAY), part(" outlines removed).", NamedTextColor.GRAY)));
+            sender.sendMessage(plugin.messages().format("command.render-cleared", Map.of("cleared", cleared)));
             return;
         }
         Block block = targetBlock(sender, explicit);
@@ -291,15 +288,15 @@ public final class EdenCommand {
         long packed = PackedPos.pack(block.getX(), block.getY(), block.getZ());
         Network network = plugin.engine().explainNetwork(block.getWorld(), packed);
         if (network == null) {
-            sender.sendMessage(msg(part("No resolvable network for ", NamedTextColor.RED), part(pos(block), NamedTextColor.RED), part(" (needs a sticky piston source).", NamedTextColor.RED)));
+            sender.sendMessage(plugin.messages().format("command.no-resolvable-network", Map.of("pos", pos(block))));
             return;
         }
         int spawned = renderer.render(player, block.getWorld(), network);
-        sender.sendMessage(msg(part("Render: ", NamedTextColor.YELLOW), part(spawned, NamedTextColor.WHITE), part(" outlines for network of ", NamedTextColor.YELLOW), part(network.size(), NamedTextColor.WHITE), part(" nodes", NamedTextColor.YELLOW), part(" (run render again to clear)", NamedTextColor.GRAY)));
+        sender.sendMessage(plugin.messages().format("command.render-count", Map.of("spawned", spawned, "networkSize", network.size())));
         if (spawned < network.size()) {
-            sender.sendMessage(msg(part("Truncated at ", NamedTextColor.RED), part(plugin.edenConfig().maxDisplays(), NamedTextColor.RED), part(" displays.", NamedTextColor.RED)));
+            sender.sendMessage(plugin.messages().format("command.truncated-displays", Map.of("maxDisplays", plugin.edenConfig().maxDisplays())));
         }
-        sender.sendMessage(msg(part("■ source  ", NamedTextColor.GREEN), part("■ sink piston  ", NamedTextColor.BLUE), part("■ sink dropper  ", NamedTextColor.AQUA), part("■ gate piston  ", NamedTextColor.GOLD), part("■ sign-filtered  ", NamedTextColor.RED), part("■ sticky piston  ", NamedTextColor.LIGHT_PURPLE), part("■ glass  ", NamedTextColor.WHITE), part("■ stained glass = its dye colour", NamedTextColor.GRAY)));
+        sender.sendMessage(plugin.messages().format("command.render-legend"));
     }
 
     private long countSinks(Network network) {
@@ -310,21 +307,21 @@ public final class EdenCommand {
 
     private void stats(CommandSender sender) {
         var engine = plugin.engine();
-        sender.sendMessage(part("EdenPipes stats", NamedTextColor.YELLOW));
-        sender.sendMessage(msg(part("Pulses executed: ", NamedTextColor.GRAY), part(engine.pulsesExecuted(), NamedTextColor.WHITE), part("  queued (coalesced arrivals): ", NamedTextColor.GRAY), part(engine.pulsesQueued(), NamedTextColor.WHITE), part("  items moved: ", NamedTextColor.GRAY), part(engine.itemsMoved(), NamedTextColor.WHITE)));
-        sender.sendMessage(msg(part("Networks built: ", NamedTextColor.GRAY), part(engine.networksBuilt(), NamedTextColor.WHITE), part("  build aborts: ", NamedTextColor.GRAY), part(engine.buildsAborted(), NamedTextColor.WHITE), part("  fallback pulses: ", NamedTextColor.GRAY), part(engine.fallbackPulses(), NamedTextColor.WHITE), part("  indexed networks: ", NamedTextColor.GRAY), part(plugin.index().totalNetworks(), NamedTextColor.WHITE), part("  queue depth: ", NamedTextColor.GRAY), part(engine.queuedPulses(), NamedTextColor.WHITE), part("  passive: ", NamedTextColor.GRAY), part(engine.isPassive(), NamedTextColor.WHITE)));
+        sender.sendMessage(plugin.messages().format("command.stats-title"));
+        sender.sendMessage(plugin.messages().format("command.stats-pulses", Map.of("pulsesExecuted", engine.pulsesExecuted(), "pulsesQueued", engine.pulsesQueued(), "itemsMoved", engine.itemsMoved())));
+        sender.sendMessage(plugin.messages().format("command.stats-networks", Map.of("networksBuilt", engine.networksBuilt(), "buildAborts", engine.buildsAborted(), "fallbackPulses", engine.fallbackPulses(), "indexedNetworks", plugin.index().totalNetworks(), "queueDepth", engine.queuedPulses(), "passive", engine.isPassive())));
     }
 
     private void reload(CommandSender sender) {
         plugin.reloadAll();
-        sender.sendMessage(part("EdenPipes config + variables reloaded; sign/network caches cleared.", NamedTextColor.GREEN));
+        sender.sendMessage(plugin.messages().format("command.reload-success"));
     }
 
     private void migrate(CommandSender sender) {
         File craftbookConfig = at.haha007.edenpipes.compat.CraftBookCompat.craftBookConfigFile();
         File craftbookVariables = at.haha007.edenpipes.compat.CraftBookCompat.craftBookVariablesFile();
         if (craftbookConfig == null && craftbookVariables == null) {
-            sender.sendMessage(part("CraftBook config.yml/variables.yml not found; nothing to migrate.", NamedTextColor.RED));
+            sender.sendMessage(plugin.messages().format("command.migration-no-craftbook-config"));
             return;
         }
         YamlConfiguration cb = craftbookConfig == null ? null : YamlConfiguration.loadConfiguration(craftbookConfig);
@@ -332,7 +329,7 @@ public final class EdenCommand {
         if (pipes == null && cb != null) pipes = cb.getConfigurationSection("Pipes");
         List<String> report = new ArrayList<>();
         if (pipes == null) {
-            report.add("No mechanics.Pipes section found in CraftBook config.");
+            report.add(plugin.messages().raw("migration.no-pipes-section"));
         } else {
             var cfg = plugin.getConfig();
             if (pipes.contains("stack-per-move")) {
@@ -429,20 +426,12 @@ public final class EdenCommand {
                 : "CraftBook Pipes mechanic is not active.");
         plugin.reloadAll();
         for (String line : report) sender.sendMessage(part(line, NamedTextColor.GRAY));
-        sender.sendMessage(part("Migration applied; config + variables reloaded.", NamedTextColor.GREEN));
+        sender.sendMessage(plugin.messages().format("command.migration-applied"));
     }
 
 
     private static Component part(Object value, TextColor color) {
         return Component.text(String.valueOf(value), color);
-    }
-
-    private static Component msg(Component... parts) {
-        Component result = Component.empty();
-        for (Component part : parts) {
-            result = result.append(part);
-        }
-        return result;
     }
 
     private static String pos(Block b) {
