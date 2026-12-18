@@ -66,10 +66,11 @@ public final class TubeClassifier {
 
     /** Signs are labels (piston filters, §1.2), never transit nodes: the kind
      * stays SIGN for invalidation relevance, but no item path may step onto a
-     * sign — otherwise a piston's own filter sign becomes a pipe bend around it. */
+     * sign — otherwise a piston's own filter sign becomes a pipe bend around it.
+     * Sticky pistons are sources only (§1.1) and must not act as transit nodes. */
     public static boolean isPipeBlock(Material m) {
         TubeKind kind = kindOf(m);
-        return kind != TubeKind.OTHER && kind != TubeKind.SIGN;
+        return kind != TubeKind.OTHER && kind != TubeKind.SIGN && kind != TubeKind.STICKY_PISTON;
     }
 
     /** Any block whose place/break/physics can change topology or a piston's role (§3.1). */

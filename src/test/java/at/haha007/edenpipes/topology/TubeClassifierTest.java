@@ -33,6 +33,13 @@ class TubeClassifierTest {
     }
 
     @Test
+    void stickyPistonsAreSourcesOnlyNotTransit() {
+        assertFalse(TubeClassifier.isPipeBlock(Material.STICKY_PISTON),
+                "sticky pistons are sources only and must not act as network transit nodes");
+        assertTrue(TubeClassifier.isInvalidationRelevant(Material.STICKY_PISTON));
+    }
+
+    @Test
     void glassStepRule() {
         assertTrue(TubeClassifier.glassStepBlocked(Material.RED_STAINED_GLASS, Material.BLUE_STAINED_GLASS));
         assertFalse(TubeClassifier.glassStepBlocked(Material.RED_STAINED_GLASS, Material.RED_STAINED_GLASS));
