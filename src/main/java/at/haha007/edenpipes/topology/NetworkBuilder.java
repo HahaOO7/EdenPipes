@@ -47,6 +47,18 @@ public final class NetworkBuilder {
         this.config = config;
     }
 
+    private static boolean isTraversablePipe(Material mat, EdenConfig cfg) {
+        TubeClassifier.TubeKind kind = TubeClassifier.kindOf(mat);
+        if (kind == TubeClassifier.TubeKind.DROPPER) return cfg.dropperDropsItems();
+        return TubeClassifier.isPipeBlock(mat);
+    }
+
+    private static boolean isPipeBlockForTopology(Material mat, EdenConfig cfg) {
+        TubeClassifier.TubeKind kind = TubeClassifier.kindOf(mat);
+        if (kind == TubeClassifier.TubeKind.DROPPER) return cfg.dropperDropsItems();
+        return TubeClassifier.isPipeBlock(mat);
+    }
+
     /** Mutable per-build scratch, allocated once per build and trimmed into the Network. */
     private static final class State {
         long[] positions;
@@ -206,7 +218,7 @@ public final class NetworkBuilder {
                     while (true) {
                         if (!TubeClassifier.isPane(stepMat)) {
                             // Only reachable stepping out of a landed pane node.
-                            if (!TubeClassifier.isPipeBlock(stepMat)
+                            if (!isTraversablePipe(stepMat, cfg)
                                     || TubeClassifier.glassStepBlocked(curMat, stepMat)) break;
                             targetMat = stepMat;
                             targetPos = PackedPos.pack(stepX, stepY, stepZ);
@@ -229,7 +241,7 @@ public final class NetworkBuilder {
                         Block beyond = world.getBlockAt(bx, by, bz);
                         Material bMat = beyond.getType();
                         if (bMat == Material.MOVING_PISTON) hitMovingPiston = true;
-                        if (!TubeClassifier.isPipeBlock(bMat)
+                        if (!isTraversablePipe(bMat, cfg)
                                 || TubeClassifier.paneStepBlocked(curMat, stepMat, bMat)) break;
                         if (!TubeClassifier.isPane(bMat)) {
                             targetMat = bMat;
@@ -262,7 +274,7 @@ public final class NetworkBuilder {
                     if (landedBlock == null) continue;
                     targetBlock = landedBlock;
                 } else {
-                    if (!TubeClassifier.isPipeBlock(nMat)) continue;
+                    if (!isTraversablePipe(nMat, cfg)) continue;
                     if (TubeClassifier.glassStepBlocked(fromMat, nMat)) continue;
                     targetPos = PackedPos.pack(nx, ny, nz);
                     targetBlock = neighbour;
@@ -341,12 +353,12 @@ public final class NetworkBuilder {
                 Material destMat = dest.getType();
                 if (destMat == Material.MOVING_PISTON) hitMovingPiston = true;
                 // Sink only when facing an inventory endpoint that is not itself a pipe node (§1.3.5).
-                if (!TubeClassifier.isPipeBlock(destMat) && ports.isEndpoint(dest)) {
+                if (!isPipeBlockForTopology(destMat, cfg) && ports.isEndpoint(dest)) {
                     sink = Network.SinkKind.PISTON;
                 }
             }
         } else if (kind == TubeClassifier.TubeKind.DROPPER) {
-            sink = Network.SinkKind.DROPPER;
+            if (cfg.dropperDropsItems()) sink = Network.SinkKind.DROPPER;
         }
         s.ensureNodeCapacity();
         int idx = s.n++;

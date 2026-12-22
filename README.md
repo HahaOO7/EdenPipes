@@ -14,7 +14,7 @@ Existing builds keep working unchanged when built the CraftBook way. Sign filter
 | Tube | `GLASS` / `*_STAINED_GLASS` |
 | Intersection | `GLASS_PANE` / `*_STAINED_GLASS_PANE` — continues straight through |
 | Piston node | Plain `PISTON`: sink when facing inventory, otherwise pass-through/filter gate |
-| Mid-network | `DROPPER` acts as sink + ejector; signs are labels only |
+| Mid-network | `DROPPER` acts as sink + ejector (can be disabled with `pipes.dropper-drops-items: false`); signs are labels only |
 
 Transfer is instantaneous — no travelling item entities, no animations.
 

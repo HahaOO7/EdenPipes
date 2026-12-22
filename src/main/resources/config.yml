@@ -14,6 +14,9 @@ pipes:
   # false: traversal stops at unloaded chunks; the network is rebuilt across
   #        them once they load.
   traverse-unloaded-chunks: false
+  # true:  a dropper acts as a pipe sink and ejects received items as item entities.
+  # false: droppers are not treated as pipe sinks (items do not enter/drop from them).
+  dropper-drops-items: true
 
 limits: # Performance caps; all of them defer work to later ticks instead of dropping it.
   # Maximum number of pulses started per tick. Excess pulses are queued

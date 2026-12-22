@@ -1,5 +1,6 @@
 package at.haha007.edenpipes.transfer;
 
+import at.haha007.edenpipes.config.EdenConfig;
 import io.papermc.paper.event.server.ServerResourcesReloadedEvent;
 import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -18,6 +19,7 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /** Port selection (§3.3): externally registered ports first, then vanilla specifics, then Generic. */
 public final class PortRegistry implements Listener {
@@ -30,13 +32,23 @@ public final class PortRegistry implements Listener {
         PortImpls.invalidateRecipeCaches();
     }
 
+    private final Supplier<EdenConfig> config;
     private final List<InventoryPort> custom = new ArrayList<>();
     private final InventoryPort furnace = new PortImpls.FurnacePort();
     private final InventoryPort crafter = new PortImpls.CrafterPort();
     private final InventoryPort jukebox = new PortImpls.JukeboxPort();
-    private final InventoryPort dropper = new PortImpls.DropperPort();
+    private final InventoryPort dropper;
     private final InventoryPort brewingStand = new PortImpls.BrewingStandPort();
     private final InventoryPort generic = new PortImpls.Generic();
+
+    public PortRegistry(Supplier<EdenConfig> config) {
+        this.config = config;
+        this.dropper = new PortImpls.DropperPort(config);
+    }
+
+    public boolean dropperDropsItems() {
+        return config.get().dropperDropsItems();
+    }
 
     // Vanilla Generic containers, by Material. Dispatching on Material avoids
     // block-entity snapshotting entirely. Anything not listed here falls through

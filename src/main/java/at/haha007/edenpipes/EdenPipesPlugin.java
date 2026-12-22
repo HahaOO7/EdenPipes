@@ -44,7 +44,7 @@ public final class EdenPipesPlugin extends JavaPlugin {
         variables = Variables.load(getDataFolder(), getLogger());
 
         ItemTypeIndex itemTypes = new ItemTypeIndex();
-        ports = new PortRegistry();
+        ports = new PortRegistry(() -> config);
         index = new BlockIndex();
         signCache = new SignCache(itemTypes, () -> variables, getLogger(), messages);
         var builder = new NetworkBuilder(ports, signCache, () -> config);

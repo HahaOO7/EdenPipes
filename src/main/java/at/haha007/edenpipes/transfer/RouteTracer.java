@@ -83,7 +83,7 @@ public final class RouteTracer {
         var vinv = virtual.computeIfAbsent(destPacked, _ -> PortImpls.snapshotVirtual(dest));
         ItemStack wanted = probe.clone();
         wanted.setAmount(remaining);
-        int accepted = PortImpls.dryAccept(port, dest, wanted, vinv);
+        int accepted = PortImpls.dryAccept(port, dest, wanted, vinv, ports.dropperDropsItems());
         if (accepted == -1) { // custom port: capacity unknown, assume full accept
             destBySink.put(node, destPacked);
             if (!assumed.contains(destPacked)) assumed.add(destPacked);

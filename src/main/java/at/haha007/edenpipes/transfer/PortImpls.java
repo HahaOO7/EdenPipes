@@ -416,6 +416,12 @@ final class PortImpls {
     }
 
     static class DropperPort implements InventoryPort {
+        private final java.util.function.Supplier<at.haha007.edenpipes.config.EdenConfig> config;
+
+        DropperPort(java.util.function.Supplier<at.haha007.edenpipes.config.EdenConfig> config) {
+            this.config = config;
+        }
+
         @Override public boolean matches(Block block) {
             return blockEntity(block) instanceof DropperBlockEntity;
         }
@@ -426,6 +432,10 @@ final class PortImpls {
             BlockEntity be = blockEntity(facing);
             if (!(be instanceof DropperBlockEntity d)) return new ArrayList<>(stacks);
             List<ItemStack> leftovers = mergeInto(d, stacks, _ -> true);
+
+            if (!config.get().dropperDropsItems()) {
+                return leftovers;
+            }
 
             // Eject merged stacks: one item entity per stack (§1.7.1, §3.4).
             var facingDir = facing.getBlockData() instanceof Directional dir ? dir.getFacing() : BlockFace.NORTH;
@@ -504,7 +514,7 @@ final class PortImpls {
      *
      * @return accepted amount, or -1 when port is not a built-in (capacity unknown)
      */
-    static int dryAccept(InventoryPort port, Block dest, ItemStack probe, VirtualInventory vinv) {
+    static int dryAccept(InventoryPort port, Block dest, ItemStack probe, VirtualInventory vinv, boolean dropperDropsItems) {
         if (vinv == null) return -1;
         if (port instanceof JukeboxPort) {
             if (vinv.jukeboxOccupied || !probe.hasData(DataComponentTypes.JUKEBOX_PLAYABLE)) return 0;
@@ -541,7 +551,7 @@ final class PortImpls {
         }
         if (port instanceof DropperPort) {
             int accepted = mergeVirtual(vinv, probe, _ -> true);
-            Collections.fill(vinv.slots, null); // contents would eject
+            if (dropperDropsItems) Collections.fill(vinv.slots, null); // contents would eject
             return accepted;
         }
         if (port instanceof Generic) {
