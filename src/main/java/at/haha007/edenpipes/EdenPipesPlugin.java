@@ -15,9 +15,13 @@ import at.haha007.edenpipes.transfer.InventoryPort;
 import at.haha007.edenpipes.transfer.PortRegistry;
 import at.haha007.edenpipes.transfer.PulseEngine;
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
@@ -39,6 +43,7 @@ public final class EdenPipesPlugin extends JavaPlugin {
     @Override
     public void onEnable() {
         saveDefaultConfig();
+        mergeConfigDefaults();
         messages = new Messages(this);
         config = EdenConfig.load(getConfig());
         variables = Variables.load(getDataFolder(), getLogger());
@@ -96,6 +101,7 @@ public final class EdenPipesPlugin extends JavaPlugin {
 
     public void reloadAll() {
         reloadConfig();
+        mergeConfigDefaults();
         if (messages != null) messages.reload();
         config = EdenConfig.load(getConfig());
         variables = Variables.load(new File(getDataFolder(), "variables.yml").getParentFile(), getLogger());
@@ -104,5 +110,29 @@ public final class EdenPipesPlugin extends JavaPlugin {
         engine.clear();
         boolean craftbookActive = CraftBookCompat.isPipesActive();
         engine.setPassive(craftbookActive);
+    }
+
+    /**
+     * Adds any config keys missing from config.yml (e.g. after upgrading) using the
+     * bundled defaults, without overwriting values the user has set. Saves only when
+     * new keys were added.
+     */
+    private void mergeConfigDefaults() {
+        InputStream defStream = getResource("config.yml");
+        if (defStream == null) return;
+        YamlConfiguration defaults = YamlConfiguration.loadConfiguration(
+                new InputStreamReader(defStream, StandardCharsets.UTF_8));
+        boolean changed = false;
+        for (String key : defaults.getKeys(true)) {
+            if (defaults.isConfigurationSection(key)) continue;
+            if (!getConfig().contains(key, true)) {
+                getConfig().set(key, defaults.get(key));
+                changed = true;
+            }
+        }
+        if (changed) {
+            saveConfig();
+            getLogger().info("[EdenPipes] Added missing config option(s) to config.yml (existing values kept).");
+        }
     }
 }
