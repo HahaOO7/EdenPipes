@@ -73,8 +73,8 @@ public final class Messages {
     }
 
     private final JavaPlugin plugin;
-    private File messagesFile;
-    private final YamlConfiguration config;
+    private final File messagesFile;
+    private YamlConfiguration config;
     private final Map<String, String> cache = new HashMap<>();
 
     /**
@@ -86,27 +86,39 @@ public final class Messages {
         this.plugin = plugin;
         File dataFolder = plugin.getDataFolder();
         this.messagesFile = new File(dataFolder, "messages.yml");
-        if (!this.messagesFile.exists()) {
+        loadFromDisk();
+    }
+
+    private void loadFromDisk() {
+        cache.clear();
+        if (messagesFile == null) {
+            this.config = null;
+            return;
+        }
+        if (!messagesFile.exists()) {
             // Copy from resources if it doesn't exist yet — mirroring saveDefaultConfig behaviour.
             try {
                 plugin.saveResource("messages.yml", false);
             } catch (IllegalStateException e) {
-                // Resource not found in JAR; keep file as null so raw() returns defaults.
-                this.messagesFile = null;
+                // Resource not found in JAR; keep file missing so raw() returns defaults.
             }
         }
-        if (this.messagesFile != null && this.messagesFile.exists()) {
-            this.config = YamlConfiguration.loadConfiguration(this.messagesFile);
+        if (messagesFile.exists()) {
+            this.config = YamlConfiguration.loadConfiguration(messagesFile);
             // Apply defaults for any keys the user hasn't overridden.
+            boolean changed = false;
             for (Map.Entry<String, String> e : defaults.entrySet()) {
                 if (!this.config.contains(e.getKey())) {
                     this.config.set(e.getKey(), e.getValue());
+                    changed = true;
                 }
             }
-            try {
-                this.config.save(this.messagesFile);
-            } catch (Exception ignored) {
-                // Best‑effort save; continue with in‑memory config.
+            if (changed) {
+                try {
+                    this.config.save(messagesFile);
+                } catch (Exception ignored) {
+                    // Best‑effort save; continue with in‑memory config.
+                }
             }
         } else {
             this.config = null;
@@ -161,8 +173,7 @@ public final class Messages {
 
     /** Reload the messages file while the server is running. */
     public void reload() {
-        if (messagesFile == null || !messagesFile.exists()) return;
-        cache.clear();
+        loadFromDisk();
     }
 
     /** Return the {@link JavaPlugin} this instance is bound to. */

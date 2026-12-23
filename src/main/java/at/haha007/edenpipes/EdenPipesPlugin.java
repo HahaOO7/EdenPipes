@@ -18,7 +18,6 @@ import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
 
-import java.io.File;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -104,10 +103,11 @@ public final class EdenPipesPlugin extends JavaPlugin {
         mergeConfigDefaults();
         if (messages != null) messages.reload();
         config = EdenConfig.load(getConfig());
-        variables = Variables.load(new File(getDataFolder(), "variables.yml").getParentFile(), getLogger());
+        variables = Variables.load(getDataFolder(), getLogger());
         signCache.clear();
         index.clear();
         engine.clear();
+        if (ports != null) ports.invalidateRecipeCaches();
         boolean craftbookActive = CraftBookCompat.isPipesActive();
         engine.setPassive(craftbookActive);
     }

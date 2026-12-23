@@ -50,6 +50,10 @@ public final class PortRegistry implements Listener {
         return config.get().dropperDropsItems();
     }
 
+    public void invalidateRecipeCaches() {
+        PortImpls.invalidateRecipeCaches();
+    }
+
     // Vanilla Generic containers, by Material. Dispatching on Material avoids
     // block-entity snapshotting entirely. Anything not listed here falls through
     // to a native block-entity type check below.
